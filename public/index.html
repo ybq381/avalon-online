@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>阿瓦隆在线游戏</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="logo">⚔️ 阿瓦隆</div>
+  <div class="head-actions">
+    <button id="btn-rules" class="ghost">规则</button>
+    <button id="btn-audio" class="ghost">🔊 声音</button>
+    <button id="btn-leave" class="ghost hidden">离开房间</button>
+  </div>
+</header>
+
+<div id="audio-panel" class="panel hidden">
+  <label>音乐 <input type="range" id="vol-music" min="0" max="100" value="45"></label>
+  <label>音效 <input type="range" id="vol-sfx" min="0" max="100" value="80"></label>
+  <label>旁白 <input type="range" id="vol-voice" min="0" max="100" value="100"></label>
+  <button id="btn-mute" class="ghost">一键静音</button>
+</div>
+
+<main>
+  <!-- 入口 -->
+  <section id="view-home" class="view">
+    <h1>阿瓦隆</h1>
+    <p class="sub">5～12 人 · 角色自选 · 全程音乐音效与旁白<br>朋友点开网址，输房间号就能一起玩</p>
+    <div class="card">
+      <label>你的昵称 <input id="inp-name" maxlength="16" placeholder="比如：小明"></label>
+      <label>选个头像</label>
+      <div id="avatar-picker"></div>
+      <button id="btn-create" class="primary big">创建房间</button>
+      <div class="divider">或者加入朋友的房间</div>
+      <label>6 位房间号 <input id="inp-code" inputmode="numeric" maxlength="6" placeholder="123456"></label>
+      <div class="row">
+        <button id="btn-join" class="primary">加入游戏</button>
+        <button id="btn-spectate" class="ghost">观战</button>
+      </div>
+      <p id="home-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- 房间 -->
+  <section id="view-room" class="view hidden">
+    <div id="room-head">
+      <div>房间号 <b id="room-code"></b> <button id="btn-copy" class="ghost small">复制邀请</button></div>
+      <div id="phase-banner"></div>
+    </div>
+    <div id="quest-track"></div>
+    <div id="layout">
+      <div id="table-wrap">
+        <div id="table">
+          <div id="table-center"></div>
+          <div id="seats"></div>
+        </div>
+        <div id="action-bar"></div>
+        <div id="identity-card"></div>
+      </div>
+      <aside id="side">
+        <div id="config-panel" class="card hidden"></div>
+        <div class="card" id="log-card"><h3>战况</h3><div id="log"></div></div>
+        <div class="card" id="chat-card">
+          <h3>聊天</h3>
+          <div id="chat"></div>
+          <div id="emotes"></div>
+          <div class="row">
+            <input id="inp-chat" maxlength="200" placeholder="说点什么…">
+            <button id="btn-chat" class="primary">发送</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div id="rules-modal" class="modal hidden">
+  <div class="modal-body">
+    <h2>阿瓦隆规则速览</h2>
+    <p>好人要让 3 个任务成功并保护梅林；坏人要让 3 个任务失败，或在好人成功后刺中梅林。</p>
+    <ul>
+      <li>队长选人组队，全员秘密投票，<b>过半赞成</b>才出发，平票否决。</li>
+      <li>同一任务连续 <b>5 次</b>组队被否决，坏人直接获胜。</li>
+      <li>队员秘密出成功/失败牌，好人只能出成功；只公布失败牌数量。</li>
+      <li>7 人以上第 4 个任务需要 <b>2 张失败牌</b>才算失败。</li>
+      <li>梅林知道坏人（莫德雷德除外）；派西维尔看到梅林和莫甘娜但分不清；奥伯伦与坏人互不相识。</li>
+      <li>湖上夫人（可选）：第 2、3、4 个任务后查验一人阵营并把夫人交给他。</li>
+      <li>红蓝兰斯洛特（11～12 人或自选）：互认；转换模式下第 3、4、5 个任务前翻忠诚牌，可能互换阵营。</li>
+    </ul>
+    <table id="rules-table"></table>
+    <button class="primary" onclick="document.getElementById('rules-modal').classList.add('hidden')">知道了</button>
+  </div>
+</div>
+<div id="toast" class="hidden"></div>
+<script src="/narration-data.js"></script>
+<script src="/audio.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

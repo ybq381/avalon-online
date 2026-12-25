@@ -1,0 +1,12 @@
+{
+  "name": "avalon-web",
+  "version": "1.0.0",
+  "description": "阿瓦隆在线游戏（独立部署版）：5-12人、角色自选、完整流程、音乐音效与中文女声旁白",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
