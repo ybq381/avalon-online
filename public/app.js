@@ -11,13 +11,13 @@ const ROLE_DESC = {
   percival: '看得到梅林和莫甘娜，但分不清谁是谁。',
   arthur: '夜晚只能看见莫德雷德是谁，其他人看不见；刺客刺中梅林或亚瑟，坏人翻盘。',
   loyal: '没有特殊信息，靠推理帮助好人。',
-  lancelotBlue: '与红兰斯洛特互认；转换模式下阵营可能互换。',
+  lancelotBlue: '初始好人，与红兰斯洛特互认；忠诚牌翻到转换时两人当前阵营互换。',
   assassin: '好人先赢3局后，刺中梅林或亚瑟任一人即可翻盘。',
   morgana: '在派西维尔眼中伪装成梅林。',
   mordred: '梅林看不到你，但亚瑟能看见你。',
   oberon: '不认识其他坏人，其他坏人也不认识你；但梅林看得到你。',
   minion: '认识其他坏人（奥伯伦除外）。',
-  lancelotRed: '与蓝兰斯洛特互认；转换模式下阵营可能互换。',
+  lancelotRed: '初始坏人，与蓝兰斯洛特互认；忠诚牌翻到转换时两人当前阵营互换。',
 };
 const EMOTES = ['🤔', '👍', '👎', '🔥', '😱', '🗡️', '🛡️', '👑', '🤫', '😂'];
 let ws = null, state = null, myAvatar = AVATARS[0], selectedTeam = new Set(), identityShown = false;
@@ -120,7 +120,7 @@ function phaseText() {
     night: '🌙 夜晚：查看身份与夜晚信息', propose: `👑 队长组队（第${g.questIndex + 1}个任务，选${g.questSize}人）`,
     discuss: '💬 讨论阶段（不限时，聊够了再投票）', vote: '🗳️ 投票中（秘密投票）', voteReveal: '🗳️ 亮票！',
     quest: '⚔️ 任务执行中（秘密出牌）', questReveal: '⚔️ 任务揭晓！',
-    lady: '🧚 湖上夫人查验', assassination: '🗡️ 刺客刺杀梅林！',
+    lady: '🧚 湖中仙女查验（非玩家令牌）', assassination: '🗡️ 刺客刺杀梅林！',
     ended: g.winner === 'good' ? '🏆 好人获胜' : '💀 坏人获胜',
   };
   return map[g.phase] || g.phase;
@@ -131,13 +131,13 @@ function onPhaseChange(prev) {
   if (phase === lastPhase && g.questResults.length === lastQuestResults) return;
   const prevPhase = lastPhase;
   lastPhase = phase; lastQuestResults = g.questResults.length;
-  const moods = { night: 'night', propose: 'discuss', discuss: 'discuss', vote: 'quest', voteReveal: 'discuss', quest: 'quest', questReveal: 'discuss', lady: 'night', assassination: 'assassin', ended: 'ended' };
+  const moods = { night: 'night', propose: 'discuss', discuss: 'discuss', vote: 'vote', voteReveal: 'discuss', quest: 'quest', questReveal: 'discuss', lady: 'lady', assassination: 'assassin', ended: 'ended' };
   AvalonAudio.setMood(moods[phase] || 'lobby');
-  if (phase === 'night' && prevPhase !== 'night') { AvalonAudio.narrate('game_start'); AvalonAudio.narrate('night'); identityShown = true; }
+  if (phase === 'night' && prevPhase !== 'night') { AvalonAudio.sfx('night'); AvalonAudio.narrate('game_start'); AvalonAudio.narrate('night'); identityShown = true; }
   else if (phase === 'propose' && prevPhase === 'night') { AvalonAudio.narrate('night_end'); AvalonAudio.narrate('propose'); identityShown = false; }
   else if (phase === 'propose') AvalonAudio.narrate('propose');
-  else if (phase === 'discuss') AvalonAudio.narrate('discuss');
-  else if (phase === 'vote') AvalonAudio.narrate('vote');
+  else if (phase === 'discuss') { AvalonAudio.sfx('discuss'); AvalonAudio.narrate('discuss'); }
+  else if (phase === 'vote') { AvalonAudio.sfx('vote'); AvalonAudio.narrate('vote'); }
   else if (phase === 'voteReveal') {
     if (g.voteReveal.passed) { AvalonAudio.sfx('votePass'); AvalonAudio.narrate('vote_pass'); }
     else { AvalonAudio.sfx('voteFail'); AvalonAudio.narrate('vote_fail'); }
@@ -145,7 +145,7 @@ function onPhaseChange(prev) {
   else if (phase === 'questReveal') {
     if (g.questReveal.success) { AvalonAudio.sfx('questSuccess'); AvalonAudio.narrate('quest_success'); }
     else { AvalonAudio.sfx('questFail'); AvalonAudio.narrate('quest_fail'); }
-  } else if (phase === 'lady') { AvalonAudio.sfx('lady'); AvalonAudio.narrate('lady'); }
+  } else if (phase === 'lady') { AvalonAudio.sfx('lady'); /* 旧旁白念的是旧名称，暂不播放，避免与“湖中仙女”不一致 */ }
   else if (phase === 'assassination') { AvalonAudio.sfx('heartbeat'); AvalonAudio.sfx('dagger'); AvalonAudio.narrate('assassin'); }
   else if (phase === 'ended') {
     const iWon = g.yourAlignment && g.yourAlignment === g.winner;
@@ -156,7 +156,9 @@ function onPhaseChange(prev) {
   }
   // 兰斯洛特转换播报
   if (prev && prev.game && g.switchRevealed.length > prev.game.switchRevealed.length) {
-    AvalonAudio.narrate(g.switchRevealed[g.switchRevealed.length - 1] ? 'switch' : 'no_switch');
+    const switched = g.switchRevealed[g.switchRevealed.length - 1];
+    AvalonAudio.sfx(switched ? 'switch' : 'noSwitch');
+    AvalonAudio.narrate(switched ? 'switch' : 'no_switch');
   }
 }
 function render(prev) {
@@ -180,7 +182,7 @@ function renderQuestTrack() {
 function seatClickable(p) {
   const g = state.game; if (!g || !state.youId) return false;
   if (g.phase === 'propose' && g.leaderId === state.youId) return true;
-  if (g.phase === 'lady' && g.ladyHolder === state.youId && p.id !== state.youId) return true;
+  if (g.phase === 'lady' && g.ladyHolder === state.youId && (g.ladyCandidates || []).includes(p.id)) return true;
   if (g.phase === 'assassination' && g.yourRole === 'assassin' && p.id !== state.youId) return true;
   return false;
 }
@@ -195,7 +197,8 @@ function renderSeats() {
     if (p.isHost) tags.push('房主');
     if (p.isLeader && g && g.phase !== 'ended') tags.push('👑队长');
     if (p.inProposal && g && g.phase !== 'ended') tags.push('🛡️队员');
-    if (p.isLady && g) tags.push('🧚夫人');
+    if (p.isLady && g) tags.push('🧚湖中仙女持有');
+    else if (p.hasHeldLady && g) tags.push('🧚曾持有');
     if (!g) tags.push(p.ready ? '✅已准备' : '未准备');
     if (g && g.phase === 'vote') tags.push(p.hasVoted ? '已投票' : '投票中…');
     if (g && g.phase === 'quest' && p.inProposal) tags.push(p.hasQuestCard ? '已出牌' : '出牌中…');
@@ -203,7 +206,7 @@ function renderSeats() {
       const v = g.voteReveal.votes[p.id];
       if (v !== undefined) tags.push(v ? '<span class="vote-yes">👍赞成</span>' : '<span class="vote-no">👎反对</span>');
     }
-    if (p.role && g && g.phase === 'ended') tags.push(`${ROLE_META[p.role][0]}`);
+    if (p.role && g && g.phase === 'ended') tags.push(`${ROLE_META[p.role][0]}·当前${p.alignment === 'good' ? '好人' : '坏人'}`);
     const vp = AvalonVoice.peerInfo.get(p.id);
     if (vp && vp.micOn) tags.push('🎙️');
     if (p.bot) tags.push('🤖');
@@ -211,7 +214,7 @@ function renderSeats() {
     const sel = selectedTeam.has(p.id) ? 'selected' : '';
     return `<div class="seat ${p.id === state.youId ? 'me' : ''} ${p.isLeader ? 'leader' : ''} ${sel} ${AvalonVoice.speakingIds.has(p.id) ? 'speaking' : ''} ${!p.connected && !p.bot ? 'offline' : ''} ${seatClickable(p) ? 'clickable' : ''}"
       style="left:${x}%;top:${y}%" data-pid="${p.id}">
-      <div class="ava">${p.avatar}</div><div class="nm">${p.seat}. ${esc(p.name)}</div>
+      <div class="ava">${p.avatar}${p.isLeader && g && g.phase !== 'ended' ? '<span class="crown">👑</span>' : ''}${p.isLady && g ? '<span class="lady-token" title="湖中仙女持有人">🧚</span>' : ''}${p.inProposal && g && g.phase !== 'ended' ? '<span class="shield-token" title="任务队员">🛡️</span>' : ''}</div><div class="nm">${p.seat}. ${esc(p.name)}</div>
       <div class="tags">${tags.join(' ')}</div></div>`;
   }).join('');
   document.querySelectorAll('.seat.clickable').forEach(el => {
@@ -225,7 +228,8 @@ function onSeatClick(pid) {
     selectedTeam.has(pid) ? selectedTeam.delete(pid) : selectedTeam.add(pid);
     renderSeats(); renderActions();
   } else if (g.phase === 'lady') {
-    if (confirm('查验这名玩家的阵营？')) act({ type: 'ladyCheck', target: pid });
+    const lp = state.players.find(x => x.id === pid);
+    if (confirm(`用湖中仙女查验${lp.seat}号「${lp.name}」的当前阵营？结果只显示在你的手机，查完令牌交给他。`)) act({ type: 'ladyCheck', target: pid });
   } else if (g.phase === 'assassination') {
     const p = state.players.find(x => x.id === pid);
     if (confirm(`确定刺杀「${p.name}」？他是梅林或亚瑟，坏人就翻盘；刺错好人获胜。`)) act({ type: 'assassinate', target: pid });
@@ -265,7 +269,7 @@ function phaseDesc() {
       : `❌ 队伍被否决，队长将顺延至下一位重新组队。看清票型，房主点继续。`,
     quest: '⚔️ 任务执行：队员秘密出牌，其他人等结果。',
     questReveal: '⚔️ 任务揭晓：看清结果，房主点继续。',
-    lady: '🧚 湖上夫人查验一名玩家的阵营。',
+    lady: `🧚 湖中仙女查验（第${(g.ladyChecks || 0) + 1}/3次）：持有人秘密查验一名从未持有过的人的当前阵营，结果保密，查完令牌交给被查验者。`,
     assassination: '🗡️ 刺客选择刺杀目标：刺中梅林或亚瑟任一人，坏人翻盘；刺错好人获胜。',
     ended: g.winReason || '本局结束。',
   };
@@ -276,8 +280,17 @@ function renderPhasePanel() {
   $('phase-desc').textContent = phaseDesc();
   const leaderName = g ? (state.players.find(p => p.id === g.leaderId)?.name || '') : '';
   const nextName = g ? (state.players.find(p => p.id === g.nextLeaderId)?.name || '') : '';
+  const ladyName = g && g.ladyHolder ? state.players.find(p => p.id === g.ladyHolder) : null;
+  const ladyHistoryText = g && g.ladyHistory && g.ladyHistory.length
+    ? g.ladyHistory.map(id => { const p = state.players.find(x => x.id === id); return p ? `${p.seat}号${esc(p.name)}` : ''; }).filter(Boolean).join(' → ')
+    : '';
+  const switchText = g && g.lancelotSwitch && g.lancelotSwitch.enabled
+    ? ` · 忠诚牌已翻：${g.lancelotSwitch.revealed.length ? g.lancelotSwitch.revealed.map(x => x ? '转换' : '不变').join('、') : '未翻'}（牌堆剩${g.lancelotSwitch.remainingSwitch}转换/${g.lancelotSwitch.remainingStay}不变${g.lancelotSwitch.nextFlipQuest ? `，第${g.lancelotSwitch.nextFlipQuest}个任务前再翻` : ''}）`
+    : '';
   $('leader-line').innerHTML = g && g.phase !== 'ended'
-    ? `当前队长 <b>👑 ${esc(leaderName)}</b> · 下一位队长 <b>${esc(nextName)}</b> · 第<b>${g.proposalAttempt}</b>次组队 · 已否决 <b>${g.rejects}/3</b> 次${g.forcedDeparture ? ' · <b>第4位队长强制发车</b>' : ''}`
+    ? `当前队长 <b>👑 ${esc(leaderName)}</b> · 下一位队长 <b>${esc(nextName)}</b> · 第<b>${g.proposalAttempt}</b>次组队 · 已否决 <b>${g.rejects}/3</b> 次${g.forcedDeparture ? ' · <b>第4位队长强制发车</b>' : ''}` +
+      (ladyName ? `<br>🧚 湖中仙女（非玩家令牌）持有人 <b>${ladyName.seat}号 ${esc(ladyName.name)}</b> · 已查验 ${g.ladyChecks || 0}/3 次 · 持有顺序：${ladyHistoryText}` : '') +
+      (switchText ? `<br>🃏 兰斯洛特${switchText}` : '')
     : '';
   const isHost = state.hostId === state.youId;
   const bar = $('host-controls');
@@ -360,9 +373,13 @@ function renderActions() {
         : `<button id="a-success" class="primary">✅ 成功牌</button>${g.canFail ? '<button id="a-fail" class="danger">❌ 失败牌</button>' : ''}`;
       break;
     }
-    case 'lady':
-      html = g.ladyHolder === state.youId ? '<span>🧚 点一名玩家查验他的阵营</span>' : '<span>湖上夫人查验中…</span>';
+    case 'lady': {
+      const holder = state.players.find(p => p.id === g.ladyHolder);
+      html = g.ladyHolder === state.youId
+        ? '<span>🧚 你持有湖中仙女：点一名从未持有过的人，秘密查验他的当前阵营（只知好/坏）。</span>'
+        : `<span>🧚 ${holder ? holder.seat + '号「' + esc(holder.name) + '」' : '持有人'}正在用湖中仙女查验，结果保密…</span>`;
       break;
+    }
     case 'assassination':
       html = g.yourRole === 'assassin' ? '<span>🗡️ 点一名玩家刺杀：刺中梅林或亚瑟任一人就翻盘！</span>' : '<span>刺客正在寻找梅林或亚瑟…</span>';
       break;
@@ -390,15 +407,23 @@ function renderIdentity() {
   const g = state.game;
   if (!g || !g.yourRole) { box.innerHTML = ''; return; }
   const [name, side] = ROLE_META[g.yourRole];
+  const mePlayer = state.players.find(p => p.id === state.youId);
   const align = g.yourAlignment === 'good' ? '好人阵营' : '坏人阵营';
+  const initialAlign = g.yourInitialAlignment === 'good' ? '好人' : '坏人';
+  const isLancelot = g.yourRole === 'lancelotBlue' || g.yourRole === 'lancelotRed';
+  const alignLine = isLancelot
+    ? `初始阵营：${initialAlign} · <b>当前阵营：${align}</b><br>${g.nightInfo ? esc(g.nightInfo.questCardRule || '') : ''}`
+    : align;
   const sees = g.nightInfo && g.nightInfo.sees.length
-    ? `<div>你看到：${g.nightInfo.sees.map(s => `${esc(s.name)}（${esc(s.label)}）`).join('、')}</div>` : '';
+    ? `<div><b>夜晚信息（只显示在你的手机）：</b><br>${g.nightInfo.sees.map(s => `${s.seat}号 ${esc(s.name)}：${esc(s.label)}`).join('<br>')}</div>`
+    : (g.nightInfo ? '<div><b>夜晚信息：</b>你看不见任何人的身份。</div>' : '');
   const note = g.nightInfo ? `<div style="color:var(--muted)">${esc(g.nightInfo.note)}</div>` : '';
-  const lady = g.privateInfo && g.privateInfo.ladyResult
-    ? `<div>🧚 查验结果：「${esc(g.privateInfo.ladyResult.targetName)}」是${g.privateInfo.ladyResult.alignment === 'good' ? '好人' : '坏人'}</div>` : '';
-  box.innerHTML = `<div class="idcard ${side}">
+  const ladyResults = g.privateInfo && (g.privateInfo.ladyResults || (g.privateInfo.ladyResult ? [g.privateInfo.ladyResult] : []));
+  const lady = ladyResults && ladyResults.length
+    ? `<div>🧚 湖中仙女查验结果（保密）：${ladyResults.map(r => `${r.targetSeat ? r.targetSeat + '号 ' : ''}「${esc(r.targetName)}」当前是${r.alignment === 'good' ? '好人' : '坏人'}`).join('；')}</div>` : '';
+  box.innerHTML = `<div class="idcard ${g.yourAlignment === 'good' ? 'good' : 'evil'}">
     ${identityShown
-      ? `<div class="role">${name}</div><div>${align}</div><div style="color:var(--muted)">${ROLE_DESC[g.yourRole] || ''}</div>${sees}${note}${lady}
+      ? `<div class="role">${mePlayer ? mePlayer.seat + '号 ' : ''}${name}</div><div>${alignLine}</div><div style="color:var(--muted)">${ROLE_DESC[g.yourRole] || ''}</div>${sees}${note}${lady}
          <button class="ghost small" id="id-hide">藏起身份</button>`
       : `<div>🃏 我的身份（点开查看，别让别人看到）</div><button class="primary" id="id-show">查看身份</button>${lady}`}
   </div>`;
@@ -434,7 +459,7 @@ function renderConfig() {
         <option value="fixed" ${c.lancelotMode === 'fixed' ? 'selected' : ''}>固定阵营</option>
         <option value="switch" ${c.lancelotMode === 'switch' ? 'selected' : ''}>忠诚牌转换</option></select></label>
     </div>
-    <label><input type="checkbox" id="cfg-lady" ${c.lady ? 'checked' : ''} ${isHost ? '' : 'disabled'} style="width:auto"> 开启湖上夫人</label>
+    <label><input type="checkbox" id="cfg-lady" ${c.lady ? 'checked' : ''} ${isHost ? '' : 'disabled'} style="width:auto"> 开启湖中仙女（非玩家令牌牌，不占名额；默认7人及以上开启）</label>
     <h4>角色池 ${c.customRoles ? '（已自选）' : '（默认配置，点 +/− 自选）'}</h4>
     ${roleRows}
     ${isHost && c.customRoles ? '<button id="cfg-reset" class="ghost small">恢复默认角色池</button>' : ''}

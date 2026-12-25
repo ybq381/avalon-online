@@ -91,3 +91,111 @@ body{padding-bottom:118px}
 #voice-status{width:100%;text-align:center;color:var(--muted);font-size:14px}
 .seat.speaking .ava{border-color:#7ee2a0;box-shadow:0 0 0 4px rgba(126,226,160,.45),0 0 24px rgba(126,226,160,.8);transform:scale(1.12)}
 @media(max-width:640px){.voice-btn{min-width:150px;font-size:18px;padding:15px 18px}#phase-desc{font-size:19px}body{padding-bottom:132px}}
+
+
+/* ===== 亚瑟王圆桌骑士主题：深蓝夜空 / 鎏金 / 羊皮纸 / 红蓝阵营（纯CSS绘制，无版权素材） ===== */
+:root{
+  --bg:#070d1f; --card:#101a33; --card2:#18264a; --gold:#c9a227; --gold2:#f0d27a;
+  --text:#f8efD6; --muted:#c9bc98; --good:#5ea8ff; --evil:#ff5a5f; --ok:#52c273;
+  --parchment:#f3e3bb; --ink:#2b2113; --lake:#57d7c9;
+}
+body{
+  background:
+    radial-gradient(900px 480px at 50% -8%, rgba(87,215,201,.16), transparent 60%),
+    radial-gradient(1200px 700px at 50% -10%, #1b2f5e, var(--bg) 65%),
+    linear-gradient(180deg,#0a1430,#070d1f 55%,#050914);
+  position:relative; overflow-x:hidden;
+}
+/* 星空 + 远山城堡剪影（CSS渐变绘制） */
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.55;
+  background:
+    radial-gradient(2px 2px at 12% 18%, #fff8, transparent 60%),
+    radial-gradient(1.5px 1.5px at 28% 9%, #fff7, transparent 60%),
+    radial-gradient(2px 2px at 46% 15%, #ffe9a8aa, transparent 60%),
+    radial-gradient(1.5px 1.5px at 67% 8%, #fff7, transparent 60%),
+    radial-gradient(2px 2px at 84% 20%, #fff8, transparent 60%),
+    radial-gradient(1.5px 1.5px at 93% 12%, #ffe9a8aa, transparent 60%),
+    radial-gradient(120px 120px at 88% 6%, rgba(240,210,122,.20), transparent 70%);
+}
+body::after{
+  content:""; position:fixed; left:0; right:0; bottom:0; height:120px; pointer-events:none; z-index:0; opacity:.35;
+  background:
+    linear-gradient(180deg, transparent, rgba(4,8,20,.9)),
+    conic-gradient(from 210deg at 8% 115%, transparent 0 18deg, #0d1836 18deg 42deg, transparent 42deg),
+    conic-gradient(from 210deg at 92% 115%, transparent 0 18deg, #0d1836 18deg 42deg, transparent 42deg);
+}
+header,main{position:relative;z-index:1}
+header{background:rgba(7,13,31,.88);border-bottom:1px solid rgba(201,162,39,.45)}
+.logo{color:var(--gold2);text-shadow:0 2px 14px rgba(201,162,39,.45)}
+button{border-color:rgba(201,162,39,.55);background:linear-gradient(180deg,#1c2c55,#121f40);color:var(--text)}
+button:hover{border-color:var(--gold2)}
+button.primary{background:linear-gradient(180deg,#e3b93e,#9a7414);border-color:var(--gold2);color:#241a05;box-shadow:0 4px 16px rgba(201,162,39,.35)}
+button.danger{background:linear-gradient(180deg,#5e1d24,#3d1218);border-color:#a33;color:#ffd9da}
+input,select{background:#0a1329;border-color:rgba(201,162,39,.5);color:var(--text)}
+.card{background:linear-gradient(165deg,rgba(24,38,74,.96),rgba(13,22,46,.96));border:1px solid rgba(201,162,39,.5);box-shadow:0 14px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(240,210,122,.18)}
+#view-home h1{color:var(--gold2);text-shadow:0 4px 34px rgba(201,162,39,.5),0 2px 0 #6d5410}
+#phase-banner{padding:6px 14px;border:1px solid rgba(201,162,39,.6);border-radius:999px;background:rgba(16,26,51,.85)}
+#phase-panel{background:linear-gradient(165deg,rgba(24,38,74,.97),rgba(11,19,42,.97));border:1px solid var(--gold);box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#leader-line{line-height:1.65}
+/* 任务盾牌 */
+.quest{border-radius:14px 14px 22px 22px;background:linear-gradient(180deg,#1a2a52,#0f1b38);border:1px solid rgba(201,162,39,.55);color:var(--muted);font-weight:700}
+.quest.cur{border-color:var(--gold2);color:var(--text);box-shadow:0 0 18px rgba(201,162,39,.5)}
+.quest.success{background:linear-gradient(180deg,#174a86,#0f2f57);color:#dceeff;border-color:var(--good)}
+.quest.fail{background:linear-gradient(180deg,#7c2229,#4a1218);color:#ffe1e2;border-color:var(--evil)}
+/* 石质圆桌：同心石环 + 鎏金纹章 + 湖光中心 */
+#table{
+  border:8px solid #8a6d1f;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(87,215,201,.20) 0 17%, transparent 18%),
+    repeating-conic-gradient(from 0deg, rgba(240,210,122,.07) 0 6deg, transparent 6deg 30deg),
+    radial-gradient(circle,#2c3d68 0,#1a294e 46%,#101c3a 68%,#0a1329 100%);
+  box-shadow:inset 0 0 0 6px rgba(201,162,39,.35), inset 0 0 70px rgba(0,0,0,.65), 0 20px 46px rgba(0,0,0,.55);
+}
+#table::before{content:"⚔";position:absolute;inset:38%;display:flex;align-items:center;justify-content:center;font-size:64px;color:rgba(240,210,122,.16);pointer-events:none}
+#table-center{color:var(--gold2);text-shadow:0 2px 10px rgba(0,0,0,.7);z-index:2}
+#table-center small{color:var(--text)}
+.seat{z-index:3}
+.seat .ava{background:radial-gradient(circle at 35% 30%,#2a3f74,#131f40 72%);border:3px solid rgba(201,162,39,.75);box-shadow:0 6px 16px rgba(0,0,0,.55)}
+.seat.me .ava{border-color:var(--gold2);box-shadow:0 0 0 3px rgba(240,210,122,.35),0 0 22px rgba(201,162,39,.65)}
+.seat.leader .ava{border-color:var(--gold2);box-shadow:0 0 26px rgba(240,210,122,.9)}
+.seat.selected .ava{border-color:var(--good);background:radial-gradient(circle at 35% 30%,#2b6cb8,#123a68 75%)}
+.seat .nm{color:var(--text);font-weight:700;text-shadow:0 1px 4px #000}
+.seat .tags{color:var(--muted);text-shadow:0 1px 4px #000}
+.seat .crown{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:22px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.7));z-index:4}
+.seat .lady-token{position:absolute;right:-6px;bottom:-4px;font-size:19px;background:radial-gradient(circle,#bff3ec,#2a8f84);border:2px solid var(--lake);border-radius:50%;width:30px;height:30px;line-height:27px;box-shadow:0 0 16px rgba(87,215,201,.85);z-index:4}
+.seat .shield-token{position:absolute;left:-6px;bottom:-4px;font-size:17px;background:linear-gradient(180deg,#2b6cb8,#123a68);border:2px solid var(--good);border-radius:50%;width:28px;height:28px;line-height:25px;z-index:4}
+.vote-yes,.vote-no{display:inline-block;padding:1px 7px;border-radius:999px;font-weight:800}
+.vote-yes{background:#174a86;color:#dceeff;border:1px solid var(--good)}
+.vote-no{background:#7c2229;color:#ffe1e2;border:1px solid var(--evil)}
+/* 羊皮纸身份卡 */
+.idcard{
+  background:
+    radial-gradient(600px 220px at 50% 0%, rgba(255,248,220,.65), transparent 60%),
+    linear-gradient(165deg,#f7e8c3,#ecd9a8 55%,#dfc48c);
+  color:var(--ink); border:2px solid var(--gold); border-radius:18px;
+  box-shadow:0 16px 36px rgba(0,0,0,.55), inset 0 0 0 4px rgba(154,116,20,.18);
+  line-height:1.65;
+}
+.idcard .role{letter-spacing:3px}
+.idcard.good{border-top:8px solid var(--good)}
+.idcard.evil{border-top:8px solid var(--evil)}
+.idcard button{margin-top:10px}
+#log div{border-bottom:1px dashed rgba(201,162,39,.28)}
+.modal-body{background:linear-gradient(165deg,#f7e8c3,#ecd9a8);color:var(--ink);border:2px solid var(--gold)}
+.modal-body h2{color:#6d5410}
+.modal-body td,.modal-body th{border-color:rgba(109,84,16,.45)}
+#voice-bar{background:rgba(7,13,31,.96);border-top:2px solid var(--gold)}
+.voice-btn.talk{border-color:#c0454b;background:linear-gradient(180deg,#3d1620,#26101a);color:#ffd9da}
+.voice-btn.listen{background:linear-gradient(180deg,#173a2a,#0f2a1e);color:#d8ffe4;border-color:#3f9d63}
+@media(max-width:640px){
+  main{padding:10px}
+  #table{width:min(94vw,560px);border-width:5px}
+  .seat{width:64px}
+  .seat .ava{width:46px;height:46px;line-height:46px;font-size:26px}
+  .seat .nm{font-size:12px}
+  .seat .tags{font-size:11px;line-height:1.35}
+  .seat .crown{font-size:18px;top:-11px}
+  .quest{min-width:62px;font-size:13px;padding:8px 2px}
+  #action-bar button{padding:12px 16px;font-size:16px}
+}

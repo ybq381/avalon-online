@@ -122,3 +122,18 @@ test('页面含说话/听筒按钮且无倒计时文案', async () => {
   assert.ok(voiceJs.includes('RTCPeerConnection'));
   assert.ok(voiceJs.includes('麦克风权限被拒绝'));
 });
+
+test('页面使用湖中仙女名称与圆桌主题，奥伯伦说明明确', async () => {
+  const home = await (await fetch(`http://localhost:${port}/`)).text();
+  assert.ok(home.includes('湖中仙女是非玩家角色'));
+  assert.ok(!home.includes('湖上夫人'));
+  assert.ok(home.includes('奥伯伦'));
+  const app = await (await fetch(`http://localhost:${port}/app.js`)).text();
+  assert.ok(app.includes('湖中仙女'));
+  assert.ok(!app.includes('湖上夫人'));
+  const css = await (await fetch(`http://localhost:${port}/style.css`)).text();
+  assert.ok(css.includes('亚瑟王圆桌骑士主题'));
+  assert.ok(css.includes('.lady-token'));
+  const audio = await (await fetch(`http://localhost:${port}/audio.js`)).text();
+  assert.ok(audio.includes('switch:') && audio.includes('lady:'));
+});

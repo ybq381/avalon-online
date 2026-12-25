@@ -6,13 +6,13 @@ const ROLES = {
   percival:      { name: '派西维尔',   side: 'good', desc: '看得到梅林和莫甘娜，但分不清谁是谁。' },
   loyal:         { name: '忠臣',       side: 'good', desc: '没有特殊信息，靠推理帮助好人。' },
   arthur:        { name: '亚瑟',       side: 'good', desc: '夜晚只能看见莫德雷德是谁，其他人看不见；刺客刺中梅林或亚瑟，坏人翻盘。' },
-  lancelotBlue:  { name: '兰斯洛特（蓝）', side: 'good', desc: '与红兰斯洛特互认；转换模式下阵营可能互换。' },
-  assassin:      { name: '刺客',       side: 'evil', desc: '好人完成三次任务后，可刺杀梅林翻盘。' },
+  lancelotBlue:  { name: '兰斯洛特（蓝）', side: 'good', desc: '初始好人，与红兰斯洛特互认；忠诚牌翻到转换时两人当前阵营互换。' },
+  assassin:      { name: '刺客',       side: 'evil', desc: '好人完成三次任务后，可刺杀梅林或亚瑟翻盘。' },
   morgana:       { name: '莫甘娜',     side: 'evil', desc: '在派西维尔眼中伪装成梅林。' },
   mordred:       { name: '莫德雷德',   side: 'evil', desc: '梅林看不到你。' },
   oberon:        { name: '奥伯伦',     side: 'evil', desc: '不认识其他坏人，其他坏人也不认识你；但梅林看得到你。' },
   minion:        { name: '爪牙',       side: 'evil', desc: '认识其他坏人（奥伯伦除外）。' },
-  lancelotRed:   { name: '兰斯洛特（红）', side: 'evil', desc: '与蓝兰斯洛特互认；转换模式下阵营可能互换。' },
+  lancelotRed:   { name: '兰斯洛特（红）', side: 'evil', desc: '初始坏人，与蓝兰斯洛特互认；忠诚牌翻到转换时两人当前阵营互换。' },
 };
 const UNIQUE_ROLES = ['merlin', 'percival', 'arthur', 'assassin', 'morgana', 'mordred', 'oberon', 'lancelotBlue', 'lancelotRed'];
 const SPLIT = { 5: [3, 2], 6: [4, 2], 7: [4, 3], 8: [5, 3], 9: [6, 3], 10: [6, 4], 11: [7, 4], 12: [7, 5] };
@@ -38,7 +38,7 @@ function defaultConfig(n = 8) {
     targetPlayers: n,
     roleCounts: defaultRoleCounts(n),
     customRoles: false,
-    lady: n >= 8,
+    lady: n >= 7, // 湖中仙女是非玩家令牌牌，默认7人及以上开启
     lancelotMode: n >= 11 ? 'switch' : 'fixed', // fixed | switch（仅当角色池含红蓝兰斯洛特时生效）
     discussionSec: 0, // 讨论不限时：由房主或队长点「结束讨论」才投票，不倒计时、不自动推进
     assignMode: 'random', // random | designated
@@ -118,56 +118,103 @@ function startGame(room, rng = Math.random) {
   const alignments = {};
   for (const p of room.players) alignments[p.id] = ROLES[roles[p.id]].side;
   const firstLeader = Math.floor(rng() * n);
+  const initialAlignments = { ...alignments };
   room.game = {
-    phase: 'night', roles, alignments, questIndex: 0, questResults: [],
+    phase: 'night', roles, alignments, initialAlignments, questIndex: 0, questResults: [],
     leaderIdx: firstLeader, firstLeaderIdx: firstLeader,
     proposal: [], rejects: 0, votes: {}, voteReveal: null,
     questCards: {}, questReveal: null, nightAck: {},
+    // 湖中仙女是非玩家角色/公开令牌牌：不占玩家名额、不作为身份发牌。
+    // 首位队长右手边玩家开局持有（座位按圆桌顺序，右手边为上一号，1号的右手边是最后一位）。
     ladyHolder: room.config.lady ? room.players[(firstLeader - 1 + n) % n].id : null,
-    ladyUsedBy: [], ladyPending: false, privateInfo: {},
+    ladyHistory: [], ladyUsedBy: [], ladyChecks: 0, ladyPending: false, privateInfo: {},
     assassinTarget: null, winner: null, winReason: null,
     switchDeck: shuffle([true, true, false, false, false], rng), switchRevealed: [],
     history: [], log: [], phaseStartedAt: Date.now(), phaseEndsAt: null, phaseMinEndsAt: null,
     paused: false, pausedRemainingMs: null, pausedMinRemainingMs: null, startedAt: Date.now(),
   };
+  if (room.game.ladyHolder) {
+    room.game.ladyHistory = [room.game.ladyHolder];
+    room.game.ladyUsedBy = [room.game.ladyHolder]; // 兼容字段：曾经持有者（含当前持有人）
+  }
   setPhase(room, 'night');
   room.players.forEach(p => { p.ready = p.bot; });
-  log(room, `游戏开始，${n}名玩家。首位队长是「${room.players[firstLeader].name}」。`, 'start');
-  if (room.game.ladyHolder) log(room, `「${playerById(room, room.game.ladyHolder).name}」持有湖上夫人。`);
+  const seatOf = id => room.players.findIndex(p => p.id === id) + 1;
+  log(room, `游戏开始，${n}名玩家。首位队长是${seatOf(leader(room).id)}号「${leader(room).name}」。`, 'start');
+  if (room.game.ladyHolder) log(room, `湖中仙女是非玩家令牌牌，由首位队长右手边的${seatOf(room.game.ladyHolder)}号「${playerById(room, room.game.ladyHolder).name}」开局持有。`, 'lady');
   return { ok: true };
 }
 function nightInfo(room, pid) {
   const g = room.game; if (!g) return null;
   const role = g.roles[pid]; if (!role) return null;
+  const seatOf = id => room.players.findIndex(p => p.id === id) + 1;
   const nameOf = id => playerById(room, id).name;
   const ids = room.players.map(p => p.id);
-  const info = { role, sees: [], note: '' };
+  // 夜晚名单按开局初始阵营固定：兰斯洛特转换后不更新，避免动态泄露新阵营。
+  const initial = g.initialAlignments || g.alignments;
+  const entry = (id, label, showRole = true) => ({
+    id, seat: seatOf(id), name: nameOf(id),
+    role: showRole ? g.roles[id] : null,
+    roleName: showRole ? ROLES[g.roles[id]].name : null,
+    alignment: showRole ? initial[id] : null,
+    label,
+  });
+  const info = {
+    role, roleName: ROLES[role].name, seat: seatOf(pid), name: nameOf(pid),
+    initialAlignment: initial[pid], currentAlignment: g.alignments[pid],
+    sees: [], note: '',
+    questCardRule: g.alignments[pid] === 'good'
+      ? '你当前是好人，任务时只能出成功牌。'
+      : '你当前是坏人，任务时可以出成功牌，也可以出失败牌。',
+  };
   if (role === 'merlin') {
-    info.sees = ids.filter(id => id !== pid && g.alignments[id] === 'evil' && g.roles[id] !== 'mordred')
-      .map(id => ({ id, name: nameOf(id), label: '坏人' }));
-    info.note = '这些是坏人（莫德雷德不在其中）。小心别暴露自己。';
+    info.sees = ids.filter(id => id !== pid && initial[id] === 'evil' && g.roles[id] !== 'mordred')
+      .map(id => entry(id, `${ROLES[g.roles[id]].name}（坏人）`));
+    info.note = '上面是开局时你看到的坏人具体身份；莫德雷德你看不见。兰斯洛特之后转换阵营，这份名单也不会更新。小心别暴露自己。';
   } else if (role === 'arthur') {
     info.sees = ids.filter(id => g.roles[id] === 'mordred')
-      .map(id => ({ id, name: nameOf(id), label: '莫德雷德' }));
+      .map(id => entry(id, '莫德雷德（坏人）'));
     info.note = info.sees.length
-      ? '你只能看见莫德雷德是谁，其他坏人和好人你都看不见。小心，刺客刺中你坏人也会翻盘。'
-      : '本局没有莫德雷德，你夜晚看不见任何人。小心，刺客刺中你坏人也会翻盘。';
+      ? '你只能看见莫德雷德是谁，其他坏人和好人你都看不见。小心，刺客刺中梅林或你，坏人都会翻盘。'
+      : '本局没有莫德雷德，你夜晚看不见任何人。小心，刺客刺中梅林或你，坏人都会翻盘。';
   } else if (role === 'percival') {
     info.sees = ids.filter(id => ['merlin', 'morgana'].includes(g.roles[id]))
-      .map(id => ({ id, name: nameOf(id), label: '梅林或莫甘娜' }));
-    info.note = '其中一人是梅林，另一人是莫甘娜。';
+      .map(id => entry(id, '梅林或莫甘娜', false));
+    info.note = info.sees.length >= 2
+      ? '这两名候选一人是梅林、一人是莫甘娜，你分不清谁是谁。'
+      : '候选里有梅林；本局没有莫甘娜混在其中。';
   } else if (role === 'oberon') {
-    info.note = '你不认识其他坏人，他们也不认识你。';
-  } else if (ROLES[role].side === 'evil') {
-    info.sees = ids.filter(id => id !== pid && g.alignments[id] === 'evil' && g.roles[id] !== 'oberon')
-      .map(id => ({ id, name: nameOf(id), label: '坏人同伴' }));
-    info.note = '这些是你的坏人同伴（奥伯伦不在其中）。';
+    info.note = '你是奥伯伦，你看不到坏人队友，他们也看不到你；但梅林能看到你。';
+  } else if (role === 'loyal') {
+    info.note = '你夜晚看不见任何人，靠发言、投票和任务结果推理。';
+  } else if (initial[pid] === 'evil') {
+    info.sees = ids.filter(id => id !== pid && initial[id] === 'evil' && g.roles[id] !== 'oberon')
+      .map(id => entry(id, `${ROLES[g.roles[id]].name}（坏人同伴）`));
+    info.note = '上面是开局时你的坏人同伴具体身份；奥伯伦不在其中，你也看不见奥伯伦。兰斯洛特之后转换阵营，这份名单也不会更新。';
+  } else if (role === 'lancelotBlue') {
+    info.note = '你开局是好人，看不见其他坏人同伴。';
   }
   if (role === 'lancelotBlue' || role === 'lancelotRed') {
     const other = ids.find(id => id !== pid && ['lancelotBlue', 'lancelotRed'].includes(g.roles[id]));
-    if (other) info.sees.push({ id: other, name: nameOf(other), label: '另一位兰斯洛特' });
-    info.note = (info.note ? info.note + ' ' : '') + '你们互认。' +
-      (room.config.lancelotMode === 'switch' ? '转换模式：第3、4、5个任务前翻忠诚牌，可能互换阵营。' : '');
+    if (other) {
+      const otherEntry = entry(other, `${ROLES[g.roles[other]].name}（另一位兰斯洛特，初始${initial[other] === 'good' ? '好人' : '坏人'}）`);
+      // 红兰斯洛特的坏人同伴名单里没有蓝兰斯洛特；蓝兰斯洛特原本名单为空。互认信息单独补入且不重复。
+      if (!info.sees.some(x => x.id === other)) info.sees.push(otherEntry);
+      info.lancelot = {
+        otherId: other, otherSeat: seatOf(other), otherName: nameOf(other),
+        otherRole: g.roles[other], otherInitialAlignment: initial[other],
+        // 两人当前阵营始终相反；只给本人看，不公开谁是兰斯洛特。
+        otherCurrentAlignment: g.alignments[other],
+        mode: room.config.lancelotMode,
+        switchRevealed: (g.switchRevealed || []).slice(),
+      };
+    }
+    info.note = (info.note ? info.note + ' ' : '') +
+      `你们互认。你初始是${initial[pid] === 'good' ? '好人' : '坏人'}，当前是${g.alignments[pid] === 'good' ? '好人' : '坏人'}。` +
+      (room.config.lancelotMode === 'switch'
+        ? '忠诚牌共5张（2张转换、3张不变），在第3、4、5个任务开始前各翻1张；翻到转换，两人当前阵营互换，翻到不变则保持。'
+        : '本局兰斯洛特固定阵营，不翻忠诚牌。') +
+      info.questCardRule;
   }
   return info;
 }
@@ -195,18 +242,24 @@ function nextQuest(room) {
   g.questIndex++; g.rejects = 0; g.proposal = []; g.votes = {}; g.voteReveal = null;
   g.questCards = {}; g.questReveal = null;
   g.leaderIdx = (g.leaderIdx + 1) % room.players.length;
-  // 兰斯洛特转换：第3、4、5个任务前翻忠诚牌
-  if (room.config.lancelotMode === 'switch' && g.questIndex >= 2 &&
-      room.players.some(p => g.roles[p.id] === 'lancelotBlue')) {
+  // 兰斯洛特转换：忠诚牌5张（2转换、3不变）洗牌，第3、4、5个任务开始前各翻1张。
+  // 只公开翻牌结果，不公开谁是兰斯洛特；夜晚名单仍按初始阵营固定，不随转换更新。
+  const hasLancelotPair = room.players.some(p => g.roles[p.id] === 'lancelotBlue') &&
+    room.players.some(p => g.roles[p.id] === 'lancelotRed');
+  if (room.config.lancelotMode === 'switch' && hasLancelotPair &&
+      g.questIndex >= 2 && g.questIndex <= 4 &&
+      g.switchRevealed.length < g.questIndex - 1) {
     const card = g.switchDeck[g.switchRevealed.length];
     g.switchRevealed.push(card);
+    const remaining = g.switchDeck.slice(g.switchRevealed.length);
+    const remainText = `牌堆还剩${remaining.length}张（${remaining.filter(Boolean).length}张转换、${remaining.filter(x => !x).length}张不变）`;
     if (card) {
       const blue = room.players.find(p => g.roles[p.id] === 'lancelotBlue');
       const red = room.players.find(p => g.roles[p.id] === 'lancelotRed');
       [g.alignments[blue.id], g.alignments[red.id]] = [g.alignments[red.id], g.alignments[blue.id]];
-      log(room, '忠诚牌翻开：红蓝兰斯洛特阵营互换！', 'switch');
+      log(room, `第${g.questIndex + 1}个任务开始前翻开忠诚牌：转换！红蓝兰斯洛特当前阵营互换（不公开谁是兰斯洛特）。${remainText}。`, 'switch');
     } else {
-      log(room, '忠诚牌翻开：兰斯洛特阵营不变。', 'switch');
+      log(room, `第${g.questIndex + 1}个任务开始前翻开忠诚牌：不变，兰斯洛特保持当前阵营（不公开谁是兰斯洛特）。${remainText}。`, 'switch');
     }
   }
   setPhase(room, 'propose');
@@ -222,11 +275,15 @@ function afterQuestReveal(room) {
     log(room, '三个任务成功！刺客现身，选择刺杀目标。', 'assassin');
     return;
   }
-  // 湖上夫人：第2、3、4个任务后查验
-  if (room.config.lady && g.ladyHolder && g.questIndex >= 1 && g.questIndex <= 3) {
-    setPhase(room, 'lady'); g.ladyPending = true;
-    log(room, `湖上夫人「${playerById(room, g.ladyHolder).name}」选择一名玩家查验阵营。`, 'lady');
-    return;
+  // 湖中仙女（非玩家令牌牌）：第2、3、4个任务结算后且游戏未结束时查验，最多3次。
+  if (room.config.lady && g.ladyHolder && g.questIndex >= 1 && g.questIndex <= 3 && (g.ladyChecks || 0) < 3) {
+    const candidates = room.players.filter(p => p.id !== g.ladyHolder && !(g.ladyHistory || []).includes(p.id));
+    if (candidates.length) {
+      setPhase(room, 'lady'); g.ladyPending = true;
+      const holderSeat = room.players.findIndex(p => p.id === g.ladyHolder) + 1;
+      log(room, `湖中仙女查验（第${(g.ladyChecks || 0) + 1}/3次）：持有人${holderSeat}号「${playerById(room, g.ladyHolder).name}」秘密查验一名从未持有过湖中仙女的玩家当前阵营。`, 'lady');
+      return;
+    }
   }
   nextQuest(room);
 }
@@ -286,7 +343,7 @@ function act(room, pid, action) {
         room.config.targetPlayers = c.targetPlayers;
         if (!c.customRoles && !room.config.customRoles) {
           room.config.roleCounts = defaultRoleCounts(c.targetPlayers);
-          room.config.lady = c.targetPlayers >= 8;
+          room.config.lady = c.targetPlayers >= 7;
           room.config.lancelotMode = c.targetPlayers >= 11 ? 'switch' : 'fixed';
         }
       }
@@ -416,15 +473,25 @@ function act(room, pid, action) {
       return { ok: true };
     }
     case 'ladyCheck': {
-      if (g.phase !== 'lady') return { error: '现在不是湖上夫人阶段' };
-      if (g.ladyHolder !== pid) return { error: '只有湖上夫人能查验' };
+      if (g.phase !== 'lady') return { error: '现在不是湖中仙女查验阶段' };
+      if (g.ladyHolder !== pid) return { error: '只有湖中仙女当前持有人能查验' };
+      if ((g.ladyChecks || 0) >= 3) return { error: '湖中仙女最多查验3次' };
       const target = playerById(room, action.target);
       if (!target || target.id === pid) return { error: '查验目标不合法' };
-      if (g.ladyUsedBy.includes(target.id)) return { error: '不能查验曾经持有湖上夫人的人' };
-      g.privateInfo[pid] = { ladyResult: { targetId: target.id, targetName: target.name, alignment: g.alignments[target.id] } };
-      g.ladyUsedBy.push(pid);
+      if ((g.ladyHistory || []).includes(target.id)) return { error: '不能查验曾经持有或使用过湖中仙女的人' };
+      const targetSeat = room.players.findIndex(p => p.id === target.id) + 1;
+      // 只查当前阵营（好/坏），不显示具体角色；结果只存进查验者自己的 privateInfo。
+      const result = {
+        targetId: target.id, targetSeat, targetName: target.name,
+        alignment: g.alignments[target.id], questIndex: g.questIndex, checkNumber: (g.ladyChecks || 0) + 1,
+      };
+      const prev = g.privateInfo[pid] || {};
+      g.privateInfo[pid] = { ...prev, ladyResult: result, ladyResults: [...(prev.ladyResults || []), result] };
+      g.ladyChecks = (g.ladyChecks || 0) + 1;
       g.ladyHolder = target.id; g.ladyPending = false;
-      log(room, `查验完成，湖上夫人交给「${target.name}」。`, 'lady');
+      g.ladyHistory = [...(g.ladyHistory || []), target.id];
+      g.ladyUsedBy = g.ladyHistory.slice();
+      log(room, `湖中仙女查验完成（结果保密），令牌交给${targetSeat}号「${target.name}」。`, 'lady');
       nextQuest(room);
       return { ok: true };
     }
@@ -478,7 +545,7 @@ function timeout(room, force = false) {
       resolveQuest(room); return { ok: true };
     case 'questReveal': afterQuestReveal(room); return { ok: true };
     case 'lady': {
-      const candidates = room.players.filter(p => p.id !== g.ladyHolder && !g.ladyUsedBy.includes(p.id));
+      const candidates = room.players.filter(p => p.id !== g.ladyHolder && !(g.ladyHistory || g.ladyUsedBy || []).includes(p.id));
       if (!candidates.length) { nextQuest(room); return { ok: true }; }
       return act(room, g.ladyHolder, { type: 'ladyCheck', target: candidates[0].id });
     }
@@ -512,8 +579,10 @@ function project(room, viewerId) {
       hasQuestCard: !!g && p.id in g.questCards,
       nightAcked: !!g && !!g.nightAck[p.id],
       isLady: !!g && g.ladyHolder === p.id,
+      hasHeldLady: !!g && (g.ladyHistory || []).includes(p.id),
       role: ended ? g.roles[p.id] : (p.id === viewerId && g ? g.roles[p.id] : null),
       alignment: ended ? g.alignments[p.id] : null,
+      initialAlignment: ended ? (g.initialAlignments || g.alignments)[p.id] : null,
     })),
     spectatorCount: room.spectators.length,
     chat: room.chat.slice(-100),
@@ -530,13 +599,29 @@ function project(room, viewerId) {
       proposal: g.proposal,
       voteReveal: g.phase === 'voteReveal' || ended ? g.voteReveal : null,
       questReveal: g.phase === 'questReveal' || ended ? g.questReveal : null,
-      ladyHolder: g.ladyHolder, ladyUsedBy: g.ladyUsedBy,
+      ladyEnabled: !!room.config.lady,
+      ladyHolder: g.ladyHolder, ladyHistory: (g.ladyHistory || []).slice(), ladyUsedBy: (g.ladyHistory || []).slice(),
+      ladyChecks: g.ladyChecks || 0, ladyMaxChecks: 3,
+      ladyCandidates: g.phase === 'lady'
+        ? room.players.filter(p => p.id !== g.ladyHolder && !(g.ladyHistory || []).includes(p.id)).map(p => p.id)
+        : [],
       winner: g.winner, winReason: g.winReason, assassinTarget: ended ? g.assassinTarget : null,
-      switchRevealed: g.switchRevealed, history: g.history, log: g.log.slice(-80),
+      switchRevealed: g.switchRevealed,
+      lancelotSwitch: {
+        enabled: room.config.lancelotMode === 'switch' &&
+          room.players.some(p => g.roles[p.id] === 'lancelotBlue') &&
+          room.players.some(p => g.roles[p.id] === 'lancelotRed'),
+        revealed: g.switchRevealed.slice(),
+        remainingSwitch: g.switchDeck.slice(g.switchRevealed.length).filter(Boolean).length,
+        remainingStay: g.switchDeck.slice(g.switchRevealed.length).filter(x => !x).length,
+        nextFlipQuest: g.switchRevealed.length < 3 ? g.switchRevealed.length + 3 : null,
+      },
+      history: g.history, log: g.log.slice(-80),
       phaseStartedAt: g.phaseStartedAt, phaseEndsAt: g.phaseEndsAt, phaseMinEndsAt: g.phaseMinEndsAt,
       paused: !!g.paused, serverNow: Date.now(),
       yourRole: me ? g.roles[me.id] : null,
       yourAlignment: me ? g.alignments[me.id] : null,
+      yourInitialAlignment: me ? (g.initialAlignments || g.alignments)[me.id] : null,
       nightInfo: me ? nightInfo(room, me.id) : null,
       privateInfo: me ? (g.privateInfo[me.id] || null) : null,
       canFail: me ? g.alignments[me.id] === 'evil' : false,

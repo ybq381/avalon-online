@@ -18,8 +18,18 @@ function suspicion(room, botId) {
   }
   // 自己知道的坏人嫌疑拉满、已知好人拉低
   const info = nightInfo(room, botId);
+  const switchParity = (g.switchRevealed || []).filter(Boolean).length % 2;
   if (info) for (const s of info.sees) {
-    if (s.label.includes('坏人')) score[s.id] += 100;
+    if (s.role === 'lancelotRed' || s.role === 'lancelotBlue') {
+      // 兰斯洛特当前阵营由公开翻牌次数决定：转换奇数次则与初始相反。
+      const initialEvil = s.role === 'lancelotRed';
+      const currentlyEvil = switchParity ? !initialEvil : initialEvil;
+      score[s.id] += currentlyEvil ? 100 : -50;
+    } else if (s.label.includes('坏人')) score[s.id] += 100;
+  }
+  // 兰斯洛特机器人知道对方当前阵营与自己相反（互认信息），不靠夜晚固定名单猜。
+  if (info && info.lancelot) {
+    score[info.lancelot.otherId] = info.lancelot.otherCurrentAlignment === 'evil' ? 100 : -50;
   }
   score[botId] = -100;
   return score;
@@ -63,7 +73,7 @@ function botAction(room, botId) {
       let approve;
       if (mySide === 'evil') {
         const info = nightInfo(room, botId);
-        const mates = info ? info.sees.filter(s => s.label.includes('坏人')).map(s => s.id) : [];
+        const mates = info ? info.sees.filter(s => s.label.includes('坏人') && score[s.id] >= 100).map(s => s.id) : [];
         const hasMate = g.proposal.some(id => id === botId || mates.includes(id));
         approve = hasMate ? Math.random() < 0.9 : Math.random() < 0.35;
       } else if (teamHasKnownEvil) {
@@ -88,15 +98,15 @@ function botAction(room, botId) {
       if (g.ladyHolder !== botId) return null;
       const score = suspicion(room, botId);
       const candidates = room.players
-        .filter(p => p.id !== botId && !g.ladyUsedBy.includes(p.id))
+        .filter(p => p.id !== botId && !(g.ladyHistory || g.ladyUsedBy || []).includes(p.id))
         .sort((a, b) => score[b.id] - score[a.id]);
       return candidates.length ? { type: 'ladyCheck', target: candidates[0].id } : null;
     }
     case 'assassination': {
       if (g.roles[botId] !== 'assassin') return null;
       const info = nightInfo(room, botId);
-      const mates = new Set(info ? info.sees.map(s => s.id) : []);
       const score = suspicion(room, botId);
+      const mates = new Set(info ? info.sees.filter(s => score[s.id] >= 100).map(s => s.id) : []);
       // 猜最像“知道太多”的好人：低嫌疑但总在成功队伍里
       const candidates = room.players.filter(p => p.id !== botId && !mates.has(p.id) && g.roles[p.id] !== 'oberon');
       const pool = candidates.length ? candidates : room.players.filter(p => p.id !== botId);
