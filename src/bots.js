@@ -53,7 +53,7 @@ function botAction(room, botId) {
     case 'propose':
       return leaderId === botId ? { type: 'propose', team: pickTeam(room, botId) } : null;
     case 'discuss':
-      return leaderId === botId ? { type: 'startVote' } : null;
+      return null; // 讨论不限时：等房主或队长结束讨论，机器人不抢推
     case 'vote': {
       if (botId in g.votes) return null;
       const score = suspicion(room, botId);
@@ -70,13 +70,13 @@ function botAction(room, botId) {
         approve = Math.random() < 0.08; // 梅林偶尔放行避免暴露
       } else {
         approve = Math.random() < Math.max(0.25, 0.9 - teamSuspicion * 0.08 - g.rejects * -0.12);
-        if (g.rejects >= 4) approve = Math.random() < 0.85; // 五连否决压力
+        if (g.rejects >= 2) approve = Math.random() < 0.8; // 再否决就轮到第4位强制发车，好人更倾向放行
       }
       return { type: 'vote', approve };
     }
     case 'voteReveal':
     case 'questReveal':
-      return leaderId === botId || room.hostId === botId ? { type: 'continue' } : null;
+      return null; // 揭晓停留看清结果，等房主继续，机器人不抢推
     case 'quest': {
       if (!g.proposal.includes(botId) || botId in g.questCards) return null;
       if (g.alignments[botId] === 'good') return { type: 'questCard', success: true };

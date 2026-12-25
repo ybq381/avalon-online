@@ -9,13 +9,15 @@ const engine = require('./engine');
 const { botAction } = require('./bots');
 
 const PORT = process.env.PORT || 3000;
-const BOT_DELAY = Number(process.env.BOT_DELAY_MS || 900);
+const BOT_DELAY = process.env.BOT_DELAY_MS ? Number(process.env.BOT_DELAY_MS) : null; // 测试可固定小延迟
+function botDelayMs() { return BOT_DELAY !== null ? BOT_DELAY : 2000 + Math.random() * 3000; } // 真人局机器人每步2-5秒
 const PUBLIC = path.join(__dirname, '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp3': 'audio/mpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 const rooms = new Map(); // code -> room
 const clients = new Map(); // ws -> {roomCode, playerId, spectatorId}
 const roomTimers = new Map();
+const botDue = new Map(); // code -> Map(playerId -> dueAt)，每个机器人独立拟人延迟
 
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
 function newCode() {
@@ -35,36 +37,68 @@ function broadcast(room) {
   }
   schedule(room);
 }
+/* ---------- 语音聊天信令（WebRTC mesh，音频点对点，服务器只转发信令） ---------- */
+function voicePeers(room) {
+  const byPlayer = new Map();
+  for (const [ws, c] of clients) {
+    if (c.roomCode !== room.code || !c.playerId) continue;
+    const p = engine.playerById(room, c.playerId);
+    if (!p || p.bot) continue;
+    const prev = byPlayer.get(p.id);
+    // 多标签页时以开麦的连接为准
+    if (!prev || (c.voice && c.voice.micOn)) {
+      byPlayer.set(p.id, {
+        playerId: p.id, name: p.name, avatar: p.avatar, connected: true,
+        micOn: !!(c.voice && c.voice.micOn),
+        listening: !c.voice || c.voice.listening !== false,
+        speaking: !!(c.voice && c.voice.micOn && c.voice.speaking),
+      });
+    }
+  }
+  return [...byPlayer.values()];
+}
+function broadcastVoice(room) {
+  const peers = voicePeers(room);
+  for (const [ws, c] of clients) {
+    if (c.roomCode === room.code) send(ws, { type: 'voice-peers', peers });
+  }
+}
 function schedule(room) {
   clearTimeout(roomTimers.get(room.code));
   const g = room.game;
-  if (!g) return;
-  let delay = null;
-  // 揭晓阶段自动推进
-  if (g.phase === 'voteReveal' || g.phase === 'questReveal') delay = 4500;
-  // 讨论倒计时
-  else if (g.phase === 'discuss' && g.phaseEndsAt) delay = Math.max(0, g.phaseEndsAt - Date.now());
-  // 机器人行动
-  const botPending = room.players.some(p => p.bot && botAction(room, p.id));
-  if (botPending) delay = delay === null ? BOT_DELAY : Math.min(delay, BOT_DELAY);
-  if (delay === null) return;
+  if (!g || g.paused || g.phase === 'ended') return;
+  // 不倒计时、不自动推进阶段；服务器只安排机器人动作，且每步延迟2-5秒。
+  // 讨论/揭晓阶段机器人无动作（等房主或队长），自然停留。
+  let due = botDue.get(room.code);
+  if (!due) { due = new Map(); botDue.set(room.code, due); }
+  const now = Date.now();
+  let nextAt = null;
+  for (const p of room.players) {
+    if (!p.bot) continue;
+    if (botAction(room, p.id)) {
+      if (!due.has(p.id)) due.set(p.id, now + botDelayMs());
+      nextAt = nextAt === null ? due.get(p.id) : Math.min(nextAt, due.get(p.id));
+    } else {
+      due.delete(p.id);
+    }
+  }
+  if (nextAt === null) return;
   roomTimers.set(room.code, setTimeout(() => {
     if (!rooms.has(room.code)) return;
-    const gg = room.game; if (!gg) return;
-    if ((gg.phase === 'voteReveal' || gg.phase === 'questReveal') && delay >= 4000) {
-      engine.timeout(room);
-    } else if (gg.phase === 'discuss' && gg.phaseEndsAt && Date.now() >= gg.phaseEndsAt) {
-      engine.timeout(room);
-    } else {
-      // 每个机器人依次行动一小步，制造自然节奏
-      for (const p of room.players) {
-        if (!p.bot) continue;
-        const a = botAction(room, p.id);
-        if (a) { engine.act(room, p.id, a); break; }
-      }
+    const gg = room.game;
+    if (!gg || gg.paused) { schedule(room); return; }
+    const d = botDue.get(room.code) || new Map();
+    const t = Date.now();
+    // 只执行已到期的机器人；未到期的继续等，避免瞬间连推
+    for (const p of room.players) {
+      if (!p.bot || !d.has(p.id) || d.get(p.id) > t) continue;
+      d.delete(p.id);
+      const a = botAction(room, p.id);
+      if (a) engine.act(room, p.id, a);
+      if (!room.game || room.game.paused) break;
     }
     broadcast(room);
-  }, delay));
+  }, Math.max(0, nextAt - now)));
 }
 function addBot(room) {
   const used = new Set(room.players.map(p => p.name));
@@ -86,8 +120,9 @@ function handleMessage(ws, msg) {
       player.tokenHash = hashToken(token);
       rooms.set(code, r);
       clients.set(ws, { roomCode: code, playerId: player.id });
+      clients.get(ws).voice = { micOn: false, listening: true, speaking: false };
       send(ws, { type: 'joined', code, playerId: player.id, token });
-      broadcast(r);
+      broadcast(r); broadcastVoice(r);
       return;
     }
     case 'join': {
@@ -99,8 +134,9 @@ function handleMessage(ws, msg) {
         if (p && p.tokenHash === hashToken(msg.token)) {
           p.connected = true;
           clients.set(ws, { roomCode: r.code, playerId: p.id });
+          clients.get(ws).voice = { micOn: false, listening: true, speaking: false };
           send(ws, { type: 'joined', code: r.code, playerId: p.id, token: msg.token, reconnected: true });
-          broadcast(r);
+          broadcast(r); broadcastVoice(r);
           return;
         }
       }
@@ -109,7 +145,7 @@ function handleMessage(ws, msg) {
         r.spectators.push({ id: sid, name: String(msg.name || '观众').slice(0, 16) });
         clients.set(ws, { roomCode: r.code, spectatorId: sid });
         send(ws, { type: 'joined', code: r.code, spectator: true });
-        broadcast(r);
+        broadcast(r); broadcastVoice(r);
         return;
       }
       const { player, error } = engine.addPlayer(r, { name: msg.name, avatar: msg.avatar });
@@ -117,8 +153,9 @@ function handleMessage(ws, msg) {
       const token = crypto.randomBytes(24).toString('hex');
       player.tokenHash = hashToken(token);
       clients.set(ws, { roomCode: r.code, playerId: player.id });
+      clients.get(ws).voice = { micOn: false, listening: true, speaking: false };
       send(ws, { type: 'joined', code: r.code, playerId: player.id, token });
-      broadcast(r);
+      broadcast(r); broadcastVoice(r);
       return;
     }
     case 'addBot': {
@@ -153,6 +190,29 @@ function handleMessage(ws, msg) {
       if (res.error) return fail(res.error);
       broadcast(room); return;
     }
+    case 'voice-state': {
+      if (!room || !c.playerId) return fail('只有入座玩家能用语音');
+      c.voice = {
+        micOn: !!msg.micOn,
+        listening: msg.listening !== false,
+        speaking: !!msg.micOn && !!msg.speaking,
+      };
+      broadcastVoice(room);
+      return;
+    }
+    case 'voice-signal': {
+      if (!room || !c.playerId) return fail('只有入座玩家能用语音');
+      const to = String(msg.to || '');
+      if (!['offer', 'answer', 'ice'].includes(msg.kind)) return fail('语音信令不合法');
+      if (to === c.playerId || !engine.playerById(room, to)) return fail('语音对象不在房间');
+      // 只转发给同一房间的目标玩家连接
+      for (const [ows, oc] of clients) {
+        if (oc.roomCode === room.code && oc.playerId === to) {
+          send(ows, { type: 'voice-signal', from: c.playerId, kind: msg.kind, data: msg.data });
+        }
+      }
+      return;
+    }
     case 'leave': {
       if (!room) return;
       if (c.playerId && (!room.game || room.game.phase === 'ended')) {
@@ -167,9 +227,13 @@ function handleMessage(ws, msg) {
         if (p) p.connected = false;
       }
       if (c.spectatorId) room.spectators = room.spectators.filter(s => s.id !== c.spectatorId);
+      const leftPlayerId = c.playerId;
       clients.delete(ws);
-      if (room.players.length === 0) { rooms.delete(room.code); clearTimeout(roomTimers.get(room.code)); }
-      else broadcast(room);
+      if (room.players.length === 0) { rooms.delete(room.code); clearTimeout(roomTimers.get(room.code)); botDue.delete(room.code); }
+      else {
+        broadcast(room); broadcastVoice(room);
+        if (leftPlayerId) for (const [ows, oc] of clients) if (oc.roomCode === room.code) send(ows, { type: 'voice-peer-left', playerId: leftPlayerId });
+      }
       send(ws, { type: 'left' });
       return;
     }
@@ -198,7 +262,7 @@ wss.on('connection', ws => {
   ws.on('message', raw => {
     const now = Date.now();
     if (now - windowStart > 10000) { windowStart = now; count = 0; }
-    if (++count > 120) return send(ws, { type: 'error', error: '操作太频繁，慢一点' });
+    if (++count > 900) return send(ws, { type: 'error', error: '操作太频繁，慢一点' });
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     try { handleMessage(ws, msg); } catch (e) { send(ws, { type: 'error', error: '服务器处理失败：' + e.message }); }
@@ -216,7 +280,10 @@ wss.on('connection', ws => {
       if (p && !still) p.connected = false;
     }
     if (c.spectatorId) room.spectators = room.spectators.filter(s => s.id !== c.spectatorId);
-    broadcast(room);
+    broadcast(room); broadcastVoice(room);
+    if (c.playerId && ![...clients.values()].some(x => x.roomCode === c.roomCode && x.playerId === c.playerId)) {
+      for (const [ows, oc] of clients) if (oc.roomCode === c.roomCode) send(ows, { type: 'voice-peer-left', playerId: c.playerId });
+    }
   });
 });
 // 清理空闲房间（2小时无活动）
@@ -224,7 +291,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
     if (now - room.lastActive > 2 * 3600 * 1000 && room.players.every(p => !p.connected || p.bot)) {
-      rooms.delete(code); clearTimeout(roomTimers.get(code));
+      rooms.delete(code); clearTimeout(roomTimers.get(code)); botDue.delete(code);
     }
   }
 }, 10 * 60 * 1000).unref();

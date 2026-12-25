@@ -5,6 +5,7 @@ const ROLES = {
   merlin:        { name: '梅林',       side: 'good', desc: '知道所有坏人（莫德雷德除外），但不能暴露自己。' },
   percival:      { name: '派西维尔',   side: 'good', desc: '看得到梅林和莫甘娜，但分不清谁是谁。' },
   loyal:         { name: '忠臣',       side: 'good', desc: '没有特殊信息，靠推理帮助好人。' },
+  arthur:        { name: '亚瑟',       side: 'good', desc: '夜晚只能看见莫德雷德是谁，其他人看不见；刺客刺中梅林或亚瑟，坏人翻盘。' },
   lancelotBlue:  { name: '兰斯洛特（蓝）', side: 'good', desc: '与红兰斯洛特互认；转换模式下阵营可能互换。' },
   assassin:      { name: '刺客',       side: 'evil', desc: '好人完成三次任务后，可刺杀梅林翻盘。' },
   morgana:       { name: '莫甘娜',     side: 'evil', desc: '在派西维尔眼中伪装成梅林。' },
@@ -13,7 +14,7 @@ const ROLES = {
   minion:        { name: '爪牙',       side: 'evil', desc: '认识其他坏人（奥伯伦除外）。' },
   lancelotRed:   { name: '兰斯洛特（红）', side: 'evil', desc: '与蓝兰斯洛特互认；转换模式下阵营可能互换。' },
 };
-const UNIQUE_ROLES = ['merlin', 'percival', 'assassin', 'morgana', 'mordred', 'oberon', 'lancelotBlue', 'lancelotRed'];
+const UNIQUE_ROLES = ['merlin', 'percival', 'arthur', 'assassin', 'morgana', 'mordred', 'oberon', 'lancelotBlue', 'lancelotRed'];
 const SPLIT = { 5: [3, 2], 6: [4, 2], 7: [4, 3], 8: [5, 3], 9: [6, 3], 10: [6, 4], 11: [7, 4], 12: [7, 5] };
 const QUEST_SIZES = {
   5: [2, 3, 2, 3, 3], 6: [2, 3, 4, 3, 4], 7: [2, 3, 3, 4, 4],
@@ -21,15 +22,15 @@ const QUEST_SIZES = {
   11: [3, 4, 5, 6, 6], 12: [3, 4, 5, 6, 6],
 };
 function defaultRoleCounts(n) {
-  const base = { merlin: 1, percival: 1, loyal: 0, lancelotBlue: 0, assassin: 1, morgana: 1, mordred: 0, oberon: 0, minion: 0, lancelotRed: 0 };
-  if (n === 5) base.loyal = 1;
-  else if (n === 6) base.loyal = 2;
-  else if (n === 7) { base.loyal = 2; base.oberon = 1; }
-  else if (n === 8) { base.loyal = 3; base.minion = 1; }
-  else if (n === 9) { base.loyal = 4; base.mordred = 1; }
-  else if (n === 10) { base.loyal = 4; base.mordred = 1; base.oberon = 1; }
-  else if (n === 11) { base.loyal = 4; base.lancelotBlue = 1; base.mordred = 1; base.lancelotRed = 1; }
-  else if (n === 12) { base.loyal = 4; base.lancelotBlue = 1; base.mordred = 1; base.oberon = 1; base.lancelotRed = 1; }
+  const base = { merlin: 1, percival: 1, loyal: 0, arthur: 0, lancelotBlue: 0, assassin: 1, morgana: 1, mordred: 0, oberon: 0, minion: 0, lancelotRed: 0 };
+  if (n === 5) { base.arthur = 1; }
+  else if (n === 6) { base.arthur = 1; base.loyal = 1; }
+  else if (n === 7) { base.arthur = 1; base.loyal = 1; base.oberon = 1; }
+  else if (n === 8) { base.arthur = 1; base.loyal = 2; base.minion = 1; }
+  else if (n === 9) { base.arthur = 1; base.loyal = 3; base.mordred = 1; }
+  else if (n === 10) { base.arthur = 1; base.loyal = 3; base.mordred = 1; base.oberon = 1; }
+  else if (n === 11) { base.arthur = 1; base.loyal = 3; base.lancelotBlue = 1; base.mordred = 1; base.lancelotRed = 1; }
+  else if (n === 12) { base.arthur = 1; base.loyal = 3; base.lancelotBlue = 1; base.mordred = 1; base.oberon = 1; base.lancelotRed = 1; }
   return base;
 }
 function defaultConfig(n = 8) {
@@ -39,8 +40,9 @@ function defaultConfig(n = 8) {
     customRoles: false,
     lady: n >= 8,
     lancelotMode: n >= 11 ? 'switch' : 'fixed', // fixed | switch（仅当角色池含红蓝兰斯洛特时生效）
-    discussionSec: 90,
+    discussionSec: 0, // 讨论不限时：由房主或队长点「结束讨论」才投票，不倒计时、不自动推进
     assignMode: 'random', // random | designated
+    assassinTargets: ['merlin', 'arthur'], // 刺中梅林或亚瑟任一人，坏人翻盘
     designated: {}, // playerId -> role
   };
 }
@@ -125,8 +127,10 @@ function startGame(room, rng = Math.random) {
     ladyUsedBy: [], ladyPending: false, privateInfo: {},
     assassinTarget: null, winner: null, winReason: null,
     switchDeck: shuffle([true, true, false, false, false], rng), switchRevealed: [],
-    history: [], log: [], phaseEndsAt: null, startedAt: Date.now(),
+    history: [], log: [], phaseStartedAt: Date.now(), phaseEndsAt: null, phaseMinEndsAt: null,
+    paused: false, pausedRemainingMs: null, pausedMinRemainingMs: null, startedAt: Date.now(),
   };
+  setPhase(room, 'night');
   room.players.forEach(p => { p.ready = p.bot; });
   log(room, `游戏开始，${n}名玩家。首位队长是「${room.players[firstLeader].name}」。`, 'start');
   if (room.game.ladyHolder) log(room, `「${playerById(room, room.game.ladyHolder).name}」持有湖上夫人。`);
@@ -142,6 +146,12 @@ function nightInfo(room, pid) {
     info.sees = ids.filter(id => id !== pid && g.alignments[id] === 'evil' && g.roles[id] !== 'mordred')
       .map(id => ({ id, name: nameOf(id), label: '坏人' }));
     info.note = '这些是坏人（莫德雷德不在其中）。小心别暴露自己。';
+  } else if (role === 'arthur') {
+    info.sees = ids.filter(id => g.roles[id] === 'mordred')
+      .map(id => ({ id, name: nameOf(id), label: '莫德雷德' }));
+    info.note = info.sees.length
+      ? '你只能看见莫德雷德是谁，其他坏人和好人你都看不见。小心，刺客刺中你坏人也会翻盘。'
+      : '本局没有莫德雷德，你夜晚看不见任何人。小心，刺客刺中你坏人也会翻盘。';
   } else if (role === 'percival') {
     info.sees = ids.filter(id => ['merlin', 'morgana'].includes(g.roles[id]))
       .map(id => ({ id, name: nameOf(id), label: '梅林或莫甘娜' }));
@@ -164,9 +174,20 @@ function nightInfo(room, pid) {
 function questSize(room) { return QUEST_SIZES[room.players.length][room.game.questIndex]; }
 function failThreshold(room) { return (room.game.questIndex === 3 && room.players.length >= 7) ? 2 : 1; }
 function leader(room) { return room.players[room.game.leaderIdx]; }
+/* 阶段节奏：不倒计时、不自动到时推进。
+   讨论停留到房主或队长结束讨论；揭晓停留到房主继续；组队/投票/出牌等真人操作。
+   phaseStartedAt 仅供页面显示已用时长参考。 */
+function setPhase(room, phase) {
+  const g = room.game;
+  g.phase = phase;
+  g.phaseStartedAt = Date.now();
+  g.phaseEndsAt = null;
+  g.phaseMinEndsAt = null;
+  g.paused = false; g.pausedRemainingMs = null; g.pausedMinRemainingMs = null;
+}
 function endGame(room, winner, reason) {
   const g = room.game;
-  g.phase = 'ended'; g.winner = winner; g.winReason = reason; g.phaseEndsAt = null;
+  g.winner = winner; g.winReason = reason; setPhase(room, 'ended');
   log(room, reason, winner === 'good' ? 'goodWin' : 'evilWin');
 }
 function nextQuest(room) {
@@ -188,8 +209,8 @@ function nextQuest(room) {
       log(room, '忠诚牌翻开：兰斯洛特阵营不变。', 'switch');
     }
   }
-  g.phase = 'propose';
-  log(room, `第${g.questIndex + 1}个任务，队长「${leader(room).name}」选${questSize(room)}人。`);
+  setPhase(room, 'propose');
+  log(room, `队长顺延至「${leader(room).name}」。第${g.questIndex + 1}个任务，由他选${questSize(room)}人组队。`, 'leaderNext');
 }
 function afterQuestReveal(room) {
   const g = room.game;
@@ -197,13 +218,13 @@ function afterQuestReveal(room) {
   const fail = g.questResults.filter(r => r === 'fail').length;
   if (fail >= 3) return endGame(room, 'evil', '三个任务失败，坏人获胜！');
   if (success >= 3) {
-    g.phase = 'assassination';
+    setPhase(room, 'assassination');
     log(room, '三个任务成功！刺客现身，选择刺杀目标。', 'assassin');
     return;
   }
   // 湖上夫人：第2、3、4个任务后查验
   if (room.config.lady && g.ladyHolder && g.questIndex >= 1 && g.questIndex <= 3) {
-    g.phase = 'lady'; g.ladyPending = true;
+    setPhase(room, 'lady'); g.ladyPending = true;
     log(room, `湖上夫人「${playerById(room, g.ladyHolder).name}」选择一名玩家查验阵营。`, 'lady');
     return;
   }
@@ -215,20 +236,28 @@ function resolveVote(room) {
   const passed = approve * 2 > room.players.length;
   g.voteReveal = { votes: { ...g.votes }, approve, reject: room.players.length - approve, passed };
   g.history.push({ type: 'vote', quest: g.questIndex + 1, leader: leader(room).id, team: g.proposal.slice(), votes: { ...g.votes }, passed });
-  g.phase = 'voteReveal';
-  log(room, passed ? `投票通过（${approve}赞成），队伍出发！` : `投票否决（${approve}赞成），队长顺延。`, passed ? 'votePass' : 'voteFail');
+  setPhase(room, 'voteReveal');
+  const nextLeader = room.players[(g.leaderIdx + 1) % room.players.length];
+  log(room, passed ? `投票通过（${approve}赞成），队伍出发！`
+    : g.rejects >= 2
+      ? `投票否决（${approve}赞成）。队伍被否决，队长将顺延至「${nextLeader.name}」，他是第4位队长，必须开车强制发车。`
+      : `投票否决（${approve}赞成）。队伍被否决，队长将顺延至「${nextLeader.name}」。`,
+    passed ? 'votePass' : 'voteFail');
 }
 function afterVoteReveal(room) {
   const g = room.game;
   if (g.voteReveal.passed) {
-    g.phase = 'quest'; g.questCards = {};
+    setPhase(room, 'quest'); g.questCards = {};
     log(room, '任务执行中，队员秘密出牌。', 'quest');
   } else {
     g.rejects++;
-    if (g.rejects >= 5) return endGame(room, 'evil', '同一任务连续五次组队被否决，坏人获胜！');
     g.leaderIdx = (g.leaderIdx + 1) % room.players.length;
-    g.proposal = []; g.votes = {}; g.voteReveal = null; g.phase = 'propose';
-    log(room, `第${g.rejects}次否决。新队长「${leader(room).name}」重新组队。`);
+    g.proposal = []; g.votes = {}; g.voteReveal = null; setPhase(room, 'propose');
+    if (g.rejects >= 3) {
+      log(room, `队伍被否决（第${g.rejects}次），队长顺延至「${leader(room).name}」。他是第4位队长，必须开车：选定队伍直接出发，不再投票。`, 'leaderNext');
+    } else {
+      log(room, `队伍被否决（第${g.rejects}次），队长顺延至「${leader(room).name}」，由他重新组队开车。`, 'leaderNext');
+    }
   }
 }
 function resolveQuest(room) {
@@ -238,7 +267,7 @@ function resolveQuest(room) {
   g.questResults.push(success ? 'success' : 'fail');
   g.questReveal = { fails, success, threshold: failThreshold(room) };
   g.history.push({ type: 'quest', quest: g.questIndex + 1, team: g.proposal.slice(), fails, success });
-  g.phase = 'questReveal';
+  setPhase(room, 'questReveal');
   log(room, success ? `任务成功！（${fails}张失败牌）` : `任务失败！（${fails}张失败牌）`, success ? 'questSuccess' : 'questFail');
 }
 /* act: 返回 {ok} 或 {error}。actor 必须是房间内玩家。 */
@@ -265,8 +294,12 @@ function act(room, pid, action) {
       if (c.customRoles === false) { room.config.customRoles = false; room.config.roleCounts = defaultRoleCounts(room.config.targetPlayers); }
       if (typeof c.lady === 'boolean') room.config.lady = c.lady;
       if (['fixed', 'switch'].includes(c.lancelotMode)) room.config.lancelotMode = c.lancelotMode;
-      if (Number.isFinite(c.discussionSec)) room.config.discussionSec = Math.max(0, Math.min(600, c.discussionSec | 0));
+      if (Number.isFinite(c.discussionSec)) room.config.discussionSec = 0; // 讨论不限时，玩家自己决定
       if (['random', 'designated'].includes(c.assignMode)) room.config.assignMode = c.assignMode;
+      if (Array.isArray(c.assassinTargets)) {
+        const t = c.assassinTargets.filter(r => ['merlin', 'arthur'].includes(r));
+        room.config.assassinTargets = t.length ? [...new Set(t)] : ['merlin', 'arthur'];
+      }
       if (c.designated && typeof c.designated === 'object') room.config.designated = c.designated;
       return { ok: true };
     }
@@ -297,12 +330,13 @@ function act(room, pid, action) {
     }
   }
   if (!g) return { error: '游戏还没开始' };
+  if (g.paused && !['resume', 'forceAdvance'].includes(action.type)) return { error: '游戏已暂停，等房主继续' };
   switch (action.type) {
     case 'nightAck': {
       if (g.phase !== 'night') return { error: '现在不是夜晚阶段' };
       g.nightAck[pid] = true;
       if (room.players.every(p => g.nightAck[p.id])) {
-        g.phase = 'propose';
+        setPhase(room, 'propose');
         log(room, `夜晚结束。第1个任务，队长「${leader(room).name}」选${questSize(room)}人。`);
       }
       return { ok: true };
@@ -314,16 +348,43 @@ function act(room, pid, action) {
       if (team.length !== questSize(room)) return { error: `本任务需要选${questSize(room)}人` };
       if (!team.every(id => playerById(room, id))) return { error: '队伍里有不在房间的玩家' };
       g.proposal = team; g.votes = {}; g.voteReveal = null;
-      g.phase = 'discuss';
-      g.phaseEndsAt = room.config.discussionSec > 0 ? Date.now() + room.config.discussionSec * 1000 : null;
-      log(room, `队长「${me.name}」提名：${team.map(id => playerById(room, id).name).join('、')}。讨论后投票。`);
+      if (g.rejects >= 3) {
+        // 家规：第4位队长必须开车，选定队伍直接出发，不再投票否决
+        setPhase(room, 'quest'); g.questCards = {};
+        log(room, `第4位队长「${me.name}」强制发车：${team.map(id => playerById(room, id).name).join('、')} 直接出发执行任务，不再投票。`, 'quest');
+        return { ok: true };
+      }
+      setPhase(room, 'discuss');
+      log(room, `第${g.rejects + 1}次组队，队长「${me.name}」提名：${team.map(id => playerById(room, id).name).join('、')}。进入讨论阶段，讨论多久由大家决定，房主或队长点「结束讨论，开始投票」后才投票。`, 'discuss');
       return { ok: true };
     }
-    case 'startVote': {
+    case 'startVote':
+    case 'endDiscussion': {
       if (g.phase !== 'discuss') return { error: '现在不是讨论阶段' };
-      if (leader(room).id !== pid && !isHost) return { error: '只有队长或房主能结束讨论' };
-      g.phase = 'vote'; g.phaseEndsAt = null;
-      log(room, '开始投票，秘密投票、全员投完同时亮票。', 'vote');
+      if (!isHost && leader(room).id !== pid) return { error: '只有房主或队长能结束讨论' };
+      setPhase(room, 'vote');
+      log(room, `${isHost ? '房主' : '队长'}结束讨论，开始投票，秘密投票、全员投完同时亮票。`, 'vote');
+      return { ok: true };
+    }
+    case 'pause': {
+      if (!isHost) return { error: '只有房主能暂停' };
+      if (g.phase === 'ended') return { error: '游戏已结束' };
+      const now = Date.now();
+      g.paused = true;
+      g.pausedRemainingMs = g.phaseEndsAt ? Math.max(0, g.phaseEndsAt - now) : null;
+      g.pausedMinRemainingMs = g.phaseMinEndsAt ? Math.max(0, g.phaseMinEndsAt - now) : null;
+      log(room, '房主暂停了游戏。', 'pause');
+      return { ok: true };
+    }
+    case 'resume': {
+      if (!isHost) return { error: '只有房主能继续' };
+      if (!g.paused) return { error: '游戏没有暂停' };
+      const now = Date.now();
+      g.paused = false;
+      g.phaseEndsAt = g.pausedRemainingMs === null ? null : now + g.pausedRemainingMs;
+      g.phaseMinEndsAt = g.pausedMinRemainingMs === null ? null : now + g.pausedMinRemainingMs;
+      g.pausedRemainingMs = null; g.pausedMinRemainingMs = null;
+      log(room, '房主继续游戏。', 'pause');
       return { ok: true };
     }
     case 'vote': {
@@ -334,9 +395,15 @@ function act(room, pid, action) {
       return { ok: true };
     }
     case 'continue': {
+      if (!isHost) return { error: '只有房主能继续下一阶段' };
+      if (!['night', 'voteReveal', 'questReveal'].includes(g.phase)) return { error: '当前阶段不能推进' };
+      if (g.phase === 'night') {
+        setPhase(room, 'propose');
+        log(room, `夜晚结束。第${g.questIndex + 1}个任务，队长「${leader(room).name}」选${questSize(room)}人。`);
+        return { ok: true };
+      }
       if (g.phase === 'voteReveal') { afterVoteReveal(room); return { ok: true }; }
-      if (g.phase === 'questReveal') { afterQuestReveal(room); return { ok: true }; }
-      return { error: '当前阶段不能推进' };
+      afterQuestReveal(room); return { ok: true };
     }
     case 'questCard': {
       if (g.phase !== 'quest') return { error: '现在不是任务阶段' };
@@ -367,8 +434,12 @@ function act(room, pid, action) {
       const target = playerById(room, action.target);
       if (!target || target.id === pid) return { error: '刺杀目标不合法' };
       g.assassinTarget = target.id;
-      if (g.roles[target.id] === 'merlin') endGame(room, 'evil', `刺客刺中梅林「${target.name}」，坏人翻盘获胜！`);
-      else endGame(room, 'good', `刺客刺杀「${target.name}」失败，梅林安全，好人获胜！`);
+      const targets = room.config.assassinTargets && room.config.assassinTargets.length ? room.config.assassinTargets : ['merlin', 'arthur'];
+      if (targets.includes(g.roles[target.id])) {
+        endGame(room, 'evil', `刺客刺中${ROLES[g.roles[target.id]].name}「${target.name}」，坏人翻盘获胜！`);
+      } else {
+        endGame(room, 'good', `刺客刺杀「${target.name}」失败，梅林安全，好人获胜！`);
+      }
       return { ok: true };
     }
     case 'forceAdvance': {
@@ -378,13 +449,16 @@ function act(room, pid, action) {
     default: return { error: '未知操作' };
   }
 }
-/* 超时/强制推进：补齐缺失操作，保证对局不卡死。 */
+/* 不倒计时、不自动到时推进：tick 永不转换阶段（保留接口兼容）。
+   讨论靠房主/队长结束，揭晓靠房主继续，其余阶段等真人操作。 */
+function tick(room, now = Date.now()) { return false; }
+/* 房主强制推进/测试兜底：补齐缺失操作。服务器定时器不会对无截止阶段调用它。 */
 function timeout(room, force = false) {
   const g = room.game; if (!g) return { error: '没有进行中的游戏' };
   switch (g.phase) {
     case 'night':
       room.players.forEach(p => { g.nightAck[p.id] = true; });
-      g.phase = 'propose';
+      setPhase(room, 'propose');
       log(room, `夜晚结束。第${g.questIndex + 1}个任务，队长「${leader(room).name}」组队。`);
       return { ok: true };
     case 'propose': {
@@ -392,7 +466,7 @@ function timeout(room, force = false) {
       return act(room, leader(room).id, { type: 'propose', team });
     }
     case 'discuss':
-      g.phase = 'vote'; g.phaseEndsAt = null;
+      setPhase(room, 'vote');
       log(room, '讨论时间到，开始投票。', 'vote');
       return { ok: true };
     case 'vote':
@@ -450,13 +524,17 @@ function project(room, viewerId) {
       phase: g.phase, questIndex: g.questIndex, questResults: g.questResults,
       questSizes: QUEST_SIZES[room.players.length], questSize: questSize(room),
       failThreshold: failThreshold(room), rejects: g.rejects,
-      leaderId: leader(room).id, proposal: g.proposal,
+      proposalAttempt: g.rejects + 1, forcedDeparture: g.rejects >= 3,
+      leaderId: leader(room).id,
+      nextLeaderId: room.players[(g.leaderIdx + 1) % room.players.length].id,
+      proposal: g.proposal,
       voteReveal: g.phase === 'voteReveal' || ended ? g.voteReveal : null,
       questReveal: g.phase === 'questReveal' || ended ? g.questReveal : null,
       ladyHolder: g.ladyHolder, ladyUsedBy: g.ladyUsedBy,
       winner: g.winner, winReason: g.winReason, assassinTarget: ended ? g.assassinTarget : null,
       switchRevealed: g.switchRevealed, history: g.history, log: g.log.slice(-80),
-      phaseEndsAt: g.phaseEndsAt,
+      phaseStartedAt: g.phaseStartedAt, phaseEndsAt: g.phaseEndsAt, phaseMinEndsAt: g.phaseMinEndsAt,
+      paused: !!g.paused, serverNow: Date.now(),
       yourRole: me ? g.roles[me.id] : null,
       yourAlignment: me ? g.alignments[me.id] : null,
       nightInfo: me ? nightInfo(room, me.id) : null,
@@ -469,5 +547,5 @@ function project(room, viewerId) {
 module.exports = {
   ROLES, SPLIT, QUEST_SIZES, defaultRoleCounts, defaultConfig,
   createRoom, addPlayer, playerById, validateConfig, startGame,
-  act, timeout, project, nightInfo, questSize, failThreshold, shuffle, uid,
+  act, timeout, tick, project, nightInfo, questSize, failThreshold, shuffle, uid,
 };

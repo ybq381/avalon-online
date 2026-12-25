@@ -5,7 +5,7 @@ const AvalonAudio = (() => {
   let ctx = null, musicGain, sfxGain, voiceGain, master;
   let vols = { music: 0.45, sfx: 0.8, voice: 1.0, muted: false };
   try { Object.assign(vols, JSON.parse(localStorage.getItem('avalon-vols') || '{}')); } catch {}
-  let mood = 'lobby', musicTimer = null, chordIdx = 0;
+  let mood = 'lobby', musicTimer = null, chordIdx = 0, voiceDuck = false;
   const narrationQueue = [];
   let narrationPlaying = false;
 
@@ -21,7 +21,7 @@ const AvalonAudio = (() => {
   function applyVols() {
     if (!ctx) return;
     master.gain.value = vols.muted ? 0 : 1;
-    musicGain.gain.value = vols.music * 0.5;
+    musicGain.gain.value = vols.music * 0.5 * (voiceDuck ? 0.22 : 1); // 开麦/有人说话时压低音乐防回声盖话
     sfxGain.gain.value = vols.sfx;
     voiceGain.gain.value = vols.voice;
     localStorage.setItem('avalon-vols', JSON.stringify(vols));
@@ -134,9 +134,10 @@ const AvalonAudio = (() => {
     narrationPlaying = true;
     const src = (window.AVALON_NARRATION || {})[name] || `/audio/narration/${name}.mp3`;
     const audio = new Audio(src);
-    audio.volume = vols.muted ? 0 : Math.min(1, vols.voice);
+    audio.volume = vols.muted ? 0 : Math.min(1, vols.voice) * (voiceDuck ? 0.55 : 1);
     audio.onended = audio.onerror = () => playNextNarration();
     audio.play().catch(() => playNextNarration());
   }
-  return { ensure, setVol, toggleMute, setMood, sfx, narrate, get vols() { return vols; } };
+  function setVoiceChatDuck(on) { if (voiceDuck !== !!on) { voiceDuck = !!on; applyVols(); } }
+  return { ensure, setVol, toggleMute, setMood, sfx, narrate, setVoiceChatDuck, get vols() { return vols; } };
 })();

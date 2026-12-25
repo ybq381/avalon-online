@@ -50,6 +50,12 @@
       <div id="phase-banner"></div>
     </div>
     <div id="quest-track"></div>
+    <div id="phase-panel">
+      <div id="phase-desc"></div>
+      <div id="phase-elapsed"></div>
+      <div id="leader-line"></div>
+      <div id="host-controls"></div>
+    </div>
     <div id="layout">
       <div id="table-wrap">
         <div id="table">
@@ -79,13 +85,14 @@
 <div id="rules-modal" class="modal hidden">
   <div class="modal-body">
     <h2>阿瓦隆规则速览</h2>
-    <p>好人要让 3 个任务成功并保护梅林；坏人要让 3 个任务失败，或在好人成功后刺中梅林。</p>
+    <p>好人要让 3 个任务成功并保护梅林和亚瑟；坏人要让 3 个任务失败，或在好人成功后刺中梅林或亚瑟。</p>
     <ul>
       <li>队长选人组队，全员秘密投票，<b>过半赞成</b>才出发，平票否决。</li>
-      <li>同一任务连续 <b>5 次</b>组队被否决，坏人直接获胜。</li>
+      <li>同一任务前 <b>3 位</b>队长组队可被投票否决并顺延；到<b>第 4 位队长必须开车</b>，选定队伍直接出发，不再投票。没有五连否决。</li>
       <li>队员秘密出成功/失败牌，好人只能出成功；只公布失败牌数量。</li>
       <li>7 人以上第 4 个任务需要 <b>2 张失败牌</b>才算失败。</li>
-      <li>梅林知道坏人（莫德雷德除外）；派西维尔看到梅林和莫甘娜但分不清；奥伯伦与坏人互不相识。</li>
+      <li>梅林知道坏人（莫德雷德除外）；<b>亚瑟夜晚只能看见莫德雷德是谁</b>，其他人看不见；派西维尔看到梅林和莫甘娜但分不清；奥伯伦与坏人互不相识。</li>
+      <li>五轮任务先赢三局：好人成功 3 次后刺客刺杀，<b>刺中梅林或亚瑟任一人坏人翻盘</b>；坏人失败 3 次直接获胜。</li>
       <li>湖上夫人（可选）：第 2、3、4 个任务后查验一人阵营并把夫人交给他。</li>
       <li>红蓝兰斯洛特（11～12 人或自选）：互认；转换模式下第 3、4、5 个任务前翻忠诚牌，可能互换阵营。</li>
     </ul>
@@ -93,9 +100,15 @@
     <button class="primary" onclick="document.getElementById('rules-modal').classList.add('hidden')">知道了</button>
   </div>
 </div>
+<div id="voice-bar" class="hidden">
+  <button id="btn-talk" class="voice-btn talk">🎙️ 说话</button>
+  <button id="btn-listen" class="voice-btn listen on">🔊 听筒开</button>
+  <div id="voice-status">听筒已开，点「说话」开麦。建议戴耳机。</div>
+</div>
 <div id="toast" class="hidden"></div>
 <script src="/narration-data.js"></script>
 <script src="/audio.js"></script>
+<script src="/voice.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

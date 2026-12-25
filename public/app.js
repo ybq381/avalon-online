@@ -1,14 +1,27 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const ROLE_META = {
-  merlin: ['梅林', 'good'], percival: ['派西维尔', 'good'], loyal: ['忠臣', 'good'], lancelotBlue: ['兰斯洛特（蓝）', 'good'],
+  merlin: ['梅林', 'good'], percival: ['派西维尔', 'good'], arthur: ['亚瑟', 'good'], loyal: ['忠臣', 'good'], lancelotBlue: ['兰斯洛特（蓝）', 'good'],
   assassin: ['刺客', 'evil'], morgana: ['莫甘娜', 'evil'], mordred: ['莫德雷德', 'evil'], oberon: ['奥伯伦', 'evil'],
   minion: ['爪牙', 'evil'], lancelotRed: ['兰斯洛特（红）', 'evil'],
 };
 const AVATARS = ['🦁', '🐺', '🦅', '🐻', '🦊', '🐴', '🦉', '🐗', '🦌', '🐯', '🦄', '🐲', '🦇', '🐍'];
+const ROLE_DESC = {
+  merlin: '知道所有坏人（莫德雷德除外），但不能暴露自己。',
+  percival: '看得到梅林和莫甘娜，但分不清谁是谁。',
+  arthur: '夜晚只能看见莫德雷德是谁，其他人看不见；刺客刺中梅林或亚瑟，坏人翻盘。',
+  loyal: '没有特殊信息，靠推理帮助好人。',
+  lancelotBlue: '与红兰斯洛特互认；转换模式下阵营可能互换。',
+  assassin: '好人先赢3局后，刺中梅林或亚瑟任一人即可翻盘。',
+  morgana: '在派西维尔眼中伪装成梅林。',
+  mordred: '梅林看不到你，但亚瑟能看见你。',
+  oberon: '不认识其他坏人，其他坏人也不认识你；但梅林看得到你。',
+  minion: '认识其他坏人（奥伯伦除外）。',
+  lancelotRed: '与蓝兰斯洛特互认；转换模式下阵营可能互换。',
+};
 const EMOTES = ['🤔', '👍', '👎', '🔥', '😱', '🗡️', '🛡️', '👑', '🤫', '😂'];
 let ws = null, state = null, myAvatar = AVATARS[0], selectedTeam = new Set(), identityShown = false;
-let lastPhase = null, lastQuestResults = 0, countdownTimer = null, welcomed = false;
+let lastPhase = null, lastQuestResults = 0, elapsedTimer = null, welcomed = false;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3200); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -24,13 +37,17 @@ function connect(onOpen) {
     if (msg.type === 'joined') {
       localStorage.setItem('avalon-session', JSON.stringify({ code: msg.code, playerId: msg.playerId, token: msg.token }));
       $('view-home').classList.add('hidden'); $('view-room').classList.remove('hidden'); $('btn-leave').classList.remove('hidden');
+      AvalonVoice.onJoined(msg.playerId, msg.spectator);
       if (!welcomed) { welcomed = true; AvalonAudio.narrate('welcome'); }
       toast(msg.reconnected ? '已重连回房间' : msg.spectator ? '已进入观战' : '已进入房间');
     } else if (msg.type === 'state') {
       const prev = state; state = msg.state; render(prev);
     } else if (msg.type === 'error') {
       $('home-error').textContent = msg.error; toast(msg.error);
+    } else if (msg.type.startsWith('voice-')) {
+      AvalonVoice.handleMessage(msg);
     } else if (msg.type === 'left') {
+      AvalonVoice.onLeft();
       localStorage.removeItem('avalon-session');
       location.reload();
     }
@@ -42,6 +59,7 @@ function connect(onOpen) {
   });
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+AvalonVoice.init(send, toast);
 function act(action) { AvalonAudio.sfx('click'); send({ type: 'action', action }); }
 
 /* ---------- 入口 ---------- */
@@ -100,7 +118,7 @@ function phaseText() {
   if (!g) return `等待玩家（${state.players.length}/${state.config.targetPlayers}）`;
   const map = {
     night: '🌙 夜晚：查看身份与夜晚信息', propose: `👑 队长组队（第${g.questIndex + 1}个任务，选${g.questSize}人）`,
-    discuss: '💬 讨论阶段', vote: '🗳️ 投票中（秘密投票）', voteReveal: '🗳️ 亮票！',
+    discuss: '💬 讨论阶段（不限时，聊够了再投票）', vote: '🗳️ 投票中（秘密投票）', voteReveal: '🗳️ 亮票！',
     quest: '⚔️ 任务执行中（秘密出牌）', questReveal: '⚔️ 任务揭晓！',
     lady: '🧚 湖上夫人查验', assassination: '🗡️ 刺客刺杀梅林！',
     ended: g.winner === 'good' ? '🏆 好人获胜' : '💀 坏人获胜',
@@ -146,8 +164,8 @@ function render(prev) {
   onPhaseChange(prev);
   $('room-code').textContent = state.code;
   $('phase-banner').textContent = phaseText();
-  renderQuestTrack(); renderSeats(); renderCenter(); renderActions(); renderIdentity(); renderConfig(); renderLogChat();
-  startCountdown();
+  renderQuestTrack(); renderPhasePanel(); renderSeats(); renderCenter(); renderActions(); renderIdentity(); renderConfig(); renderLogChat();
+  startElapsed(); AvalonVoice.refresh();
 }
 function renderQuestTrack() {
   const g = state.game;
@@ -157,7 +175,7 @@ function renderQuestTrack() {
     const cls = r || (g && g.questIndex === i && g.phase !== 'ended' ? 'cur' : '');
     const label = r === 'success' ? '✅ 成功' : r === 'fail' ? '❌ 失败' : `任务${i + 1} · ${s}人${i === 3 && state.players.length >= 7 ? ' *' : ''}`;
     return `<div class="quest ${cls}">${label}</div>`;
-  }).join('') + (g ? `<div class="quest">否决 ${g.rejects}/5</div>` : '');
+  }).join('') + (g ? `<div class="quest">第${g.proposalAttempt}次组队<br>已否决 ${g.rejects}/3${g.forcedDeparture ? '<br>第4位队长强制发车' : ''}</div>` : '');
 }
 function seatClickable(p) {
   const g = state.game; if (!g || !state.youId) return false;
@@ -186,10 +204,12 @@ function renderSeats() {
       if (v !== undefined) tags.push(v ? '<span class="vote-yes">👍赞成</span>' : '<span class="vote-no">👎反对</span>');
     }
     if (p.role && g && g.phase === 'ended') tags.push(`${ROLE_META[p.role][0]}`);
+    const vp = AvalonVoice.peerInfo.get(p.id);
+    if (vp && vp.micOn) tags.push('🎙️');
     if (p.bot) tags.push('🤖');
     if (!p.connected && !p.bot) tags.push('📴掉线');
     const sel = selectedTeam.has(p.id) ? 'selected' : '';
-    return `<div class="seat ${p.id === state.youId ? 'me' : ''} ${p.isLeader ? 'leader' : ''} ${sel} ${!p.connected && !p.bot ? 'offline' : ''} ${seatClickable(p) ? 'clickable' : ''}"
+    return `<div class="seat ${p.id === state.youId ? 'me' : ''} ${p.isLeader ? 'leader' : ''} ${sel} ${AvalonVoice.speakingIds.has(p.id) ? 'speaking' : ''} ${!p.connected && !p.bot ? 'offline' : ''} ${seatClickable(p) ? 'clickable' : ''}"
       style="left:${x}%;top:${y}%" data-pid="${p.id}">
       <div class="ava">${p.avatar}</div><div class="nm">${p.seat}. ${esc(p.name)}</div>
       <div class="tags">${tags.join(' ')}</div></div>`;
@@ -208,36 +228,85 @@ function onSeatClick(pid) {
     if (confirm('查验这名玩家的阵营？')) act({ type: 'ladyCheck', target: pid });
   } else if (g.phase === 'assassination') {
     const p = state.players.find(x => x.id === pid);
-    if (confirm(`确定刺杀「${p.name}」？他是梅林坏人就翻盘，刺错好人获胜。`)) act({ type: 'assassinate', target: pid });
+    if (confirm(`确定刺杀「${p.name}」？他是梅林或亚瑟，坏人就翻盘；刺错好人获胜。`)) act({ type: 'assassinate', target: pid });
   }
 }
 function renderCenter() {
   const g = state.game;
   let html = '⚔️<br>阿瓦隆';
   if (g) {
-    if (g.phase === 'voteReveal') html = g.voteReveal.passed ? `✅ 投票通过<br>${g.voteReveal.approve} 赞成` : `❌ 投票否决<br>${g.voteReveal.approve} 赞成`;
+    if (g.phase === 'voteReveal') {
+      const nextName = state.players.find(p => p.id === g.nextLeaderId)?.name || '';
+      html = g.voteReveal.passed ? `✅ 投票通过<br>${g.voteReveal.approve} 赞成`
+        : `❌ 队伍被否决<br>${g.voteReveal.approve} 赞成<br><small>队长将顺延至「${esc(nextName)}」</small>`;
+    }
     else if (g.phase === 'questReveal') html = g.questReveal.success ? `✅ 任务成功<br>${g.questReveal.fails} 张失败牌` : `❌ 任务失败<br>${g.questReveal.fails} 张失败牌`;
     else if (g.phase === 'ended') html = (g.winner === 'good' ? '🏆 好人获胜' : '💀 坏人获胜') + `<br><small>${esc(g.winReason)}</small>`;
-    else if (g.phase === 'discuss' && g.phaseEndsAt) html = `💬 讨论中<br><span id="countdown"></span>`;
+    else if (g.phase === 'discuss') html = `💬 讨论中<br><small>不限时，开麦聊吧</small>`;
     else html = `第${g.questIndex + 1}个任务<br>${g.questSize} 人出征`;
   } else {
     html = `等待开局<br>${state.players.length} 人已入座`;
   }
   $('table-center').innerHTML = html;
 }
-function startCountdown() {
-  clearInterval(countdownTimer);
+function phaseDesc() {
   const g = state.game;
-  if (!g || g.phase !== 'discuss' || !g.phaseEndsAt) return;
-  let warned = false;
-  countdownTimer = setInterval(() => {
-    const left = Math.max(0, Math.round((g.phaseEndsAt - Date.now()) / 1000));
-    const el = $('countdown');
-    if (el) el.textContent = `⏱ ${left} 秒`;
-    if (left <= 10 && left > 0) AvalonAudio.sfx('tick');
-    if (left === 10 && !warned) { warned = true; AvalonAudio.narrate('countdown'); }
-    if (left <= 0) clearInterval(countdownTimer);
-  }, 1000);
+  if (!g) return '等待玩家入座，房主设置好人数和角色后开始。';
+  const leaderName = state.players.find(p => p.id === g.leaderId)?.name || '';
+  const team = g.proposal.map(id => state.players.find(p => p.id === id)?.name).filter(Boolean).join('、');
+  const map = {
+    night: '🌙 夜晚：看清自己的身份和夜晚信息，确认后等所有人。',
+    propose: g.forcedDeparture
+      ? `🚨 第4位队长「${leaderName}」必须开车：选 ${g.questSize} 人后直接出发，不再投票。`
+      : `👑 第${g.proposalAttempt}次组队，队长「${leaderName}」开车：选 ${g.questSize} 人，不限时，慢慢选。`,
+    discuss: `💬 讨论时间：队伍是 ${team}。不限时，开麦聊够了，房主或队长点「结束讨论，开始投票」。`,
+    vote: '🗳️ 投票：每人秘密投票，全员投完同时亮票。',
+    voteReveal: g.voteReveal && g.voteReveal.passed ? '✅ 投票通过，队伍出发。看清票型，房主点继续。'
+      : `❌ 队伍被否决，队长将顺延至下一位重新组队。看清票型，房主点继续。`,
+    quest: '⚔️ 任务执行：队员秘密出牌，其他人等结果。',
+    questReveal: '⚔️ 任务揭晓：看清结果，房主点继续。',
+    lady: '🧚 湖上夫人查验一名玩家的阵营。',
+    assassination: '🗡️ 刺客选择刺杀目标：刺中梅林或亚瑟任一人，坏人翻盘；刺错好人获胜。',
+    ended: g.winReason || '本局结束。',
+  };
+  return (g.paused ? '⏸ 已暂停 · ' : '') + (map[g.phase] || g.phase);
+}
+function renderPhasePanel() {
+  const g = state.game;
+  $('phase-desc').textContent = phaseDesc();
+  const leaderName = g ? (state.players.find(p => p.id === g.leaderId)?.name || '') : '';
+  const nextName = g ? (state.players.find(p => p.id === g.nextLeaderId)?.name || '') : '';
+  $('leader-line').innerHTML = g && g.phase !== 'ended'
+    ? `当前队长 <b>👑 ${esc(leaderName)}</b> · 下一位队长 <b>${esc(nextName)}</b> · 第<b>${g.proposalAttempt}</b>次组队 · 已否决 <b>${g.rejects}/3</b> 次${g.forcedDeparture ? ' · <b>第4位队长强制发车</b>' : ''}`
+    : '';
+  const isHost = state.hostId === state.youId;
+  const bar = $('host-controls');
+  if (!g || !isHost || g.phase === 'ended') { bar.innerHTML = ''; return; }
+  let html = g.paused
+    ? '<button id="h-resume" class="primary">▶ 继续游戏</button>'
+    : '<button id="h-pause">⏸ 暂停</button>';
+  if (g.phase === 'discuss' && !g.paused) html += '<button id="h-end-discuss" class="primary">结束讨论，开始投票</button>';
+  if (['night', 'voteReveal', 'questReveal'].includes(g.phase) && !g.paused) html += '<button id="h-continue" class="primary">继续下一阶段 ▶</button>';
+  bar.innerHTML = html;
+  const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  bind('h-pause', () => act({ type: 'pause' }));
+  bind('h-resume', () => act({ type: 'resume' }));
+  bind('h-end-discuss', () => act({ type: 'endDiscussion' }));
+  bind('h-continue', () => act({ type: 'continue' }));
+}
+function startElapsed() {
+  clearInterval(elapsedTimer);
+  const g = state.game;
+  const el = $('phase-elapsed');
+  if (!g || !g.phaseStartedAt) { el.textContent = ''; return; }
+  const offset = (g.serverNow || Date.now()) - Date.now();
+  const tick = () => {
+    const sec = Math.max(0, Math.floor((Date.now() + offset - g.phaseStartedAt) / 1000));
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0'), ss = String(sec % 60).padStart(2, '0');
+    el.textContent = g.phase === 'discuss' ? `已讨论 ${mm}:${ss}（仅供参考，不限时）` : `本阶段已进行 ${mm}:${ss}`;
+  };
+  tick();
+  elapsedTimer = setInterval(tick, 1000);
 }
 function renderActions() {
   const bar = $('action-bar');
@@ -267,12 +336,12 @@ function renderActions() {
       break;
     case 'propose':
       html = g.leaderId === state.youId
-        ? `<span>点座位选 ${g.questSize} 人（已选 ${selectedTeam.size}）</span><button id="a-propose" class="primary" ${selectedTeam.size === g.questSize ? '' : 'disabled'}>提交队伍</button>`
+        ? `<span>${g.forcedDeparture ? '第4位队长必须开车，' : ''}点座位选 ${g.questSize} 人（已选 ${selectedTeam.size}）</span><button id="a-propose" class="primary" ${selectedTeam.size === g.questSize ? '' : 'disabled'}>${g.forcedDeparture ? '强制发车，直接出发' : '提交队伍'}</button>`
         : `<span>等队长「${esc(leaderName)}」组队…</span>`;
       break;
     case 'discuss':
-      html = `<span>队伍：${g.proposal.map(id => esc(state.players.find(p => p.id === id)?.name)).join('、')}</span>` +
-        (g.leaderId === state.youId || isHost ? '<button id="a-vote-start" class="primary">结束讨论，开始投票</button>' : '');
+      html = `<span>队伍：${g.proposal.map(id => esc(state.players.find(p => p.id === id)?.name)).join('、')}。开麦讨论，不限时。</span>` +
+        (g.leaderId === state.youId || isHost ? '<button id="a-vote-start" class="primary">结束讨论，开始投票</button>' : '<span>等房主或队长结束讨论…</span>');
       break;
     case 'vote': {
       const voted = state.players.find(p => p.id === state.youId)?.hasVoted;
@@ -281,7 +350,8 @@ function renderActions() {
       break;
     }
     case 'voteReveal': case 'questReveal':
-      html = '<button id="a-continue" class="primary">继续 ▶</button>';
+      html = isHost ? '<button id="a-continue" class="primary">继续下一阶段 ▶</button>'
+        : '<span>看清结果，等房主继续…</span>';
       break;
     case 'quest': {
       const inTeam = g.proposal.includes(state.youId);
@@ -294,7 +364,7 @@ function renderActions() {
       html = g.ladyHolder === state.youId ? '<span>🧚 点一名玩家查验他的阵营</span>' : '<span>湖上夫人查验中…</span>';
       break;
     case 'assassination':
-      html = g.yourRole === 'assassin' ? '<span>🗡️ 点一名玩家刺杀，猜中梅林就翻盘！</span>' : '<span>刺客正在寻找梅林…</span>';
+      html = g.yourRole === 'assassin' ? '<span>🗡️ 点一名玩家刺杀：刺中梅林或亚瑟任一人就翻盘！</span>' : '<span>刺客正在寻找梅林或亚瑟…</span>';
       break;
     case 'ended':
       html = `<span>${esc(g.winReason)}</span>` + (isHost ? '<button id="a-rematch" class="primary">🔁 再来一局</button>' : '');
@@ -305,7 +375,7 @@ function renderActions() {
   const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   bind('a-ack', () => act({ type: 'nightAck' }));
   bind('a-propose', () => { act({ type: 'propose', team: [...selectedTeam] }); selectedTeam.clear(); });
-  bind('a-vote-start', () => act({ type: 'startVote' }));
+  bind('a-vote-start', () => act({ type: 'endDiscussion' }));
   bind('a-yes', () => act({ type: 'vote', approve: true }));
   bind('a-no', () => act({ type: 'vote', approve: false }));
   bind('a-continue', () => act({ type: 'continue' }));
@@ -328,7 +398,7 @@ function renderIdentity() {
     ? `<div>🧚 查验结果：「${esc(g.privateInfo.ladyResult.targetName)}」是${g.privateInfo.ladyResult.alignment === 'good' ? '好人' : '坏人'}</div>` : '';
   box.innerHTML = `<div class="idcard ${side}">
     ${identityShown
-      ? `<div class="role">${name}</div><div>${align}</div>${sees}${note}${lady}
+      ? `<div class="role">${name}</div><div>${align}</div><div style="color:var(--muted)">${ROLE_DESC[g.yourRole] || ''}</div>${sees}${note}${lady}
          <button class="ghost small" id="id-hide">藏起身份</button>`
       : `<div>🃏 我的身份（点开查看，别让别人看到）</div><button class="primary" id="id-show">查看身份</button>${lady}`}
   </div>`;
@@ -356,8 +426,7 @@ function renderConfig() {
     <div class="cfg-grid">
       <label>目标人数<select id="cfg-target" ${isHost ? '' : 'disabled'}>
         ${[5, 6, 7, 8, 9, 10, 11, 12].map(n => `<option ${c.targetPlayers === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label>讨论秒数<select id="cfg-discuss" ${isHost ? '' : 'disabled'}>
-        ${[0, 60, 90, 120, 180].map(n => `<option value="${n}" ${c.discussionSec === n ? 'selected' : ''}>${n === 0 ? '不限时' : n + '秒'}</option>`).join('')}</select></label>
+      <label>讨论时间<input value="不限时（房主或队长结束）" disabled></label>
       <label>发牌方式<select id="cfg-assign" ${isHost ? '' : 'disabled'}>
         <option value="random" ${c.assignMode === 'random' ? 'selected' : ''}>随机发牌</option>
         <option value="designated" ${c.assignMode === 'designated' ? 'selected' : ''}>房主指定身份</option></select></label>
@@ -374,7 +443,6 @@ function renderConfig() {
   if (!isHost) return;
   const sendCfg = patch => act({ type: 'config', config: patch });
   $('cfg-target').onchange = e => sendCfg({ targetPlayers: Number(e.target.value) });
-  $('cfg-discuss').onchange = e => sendCfg({ discussionSec: Number(e.target.value) });
   $('cfg-assign').onchange = e => sendCfg({ assignMode: e.target.value });
   $('cfg-lancelot').onchange = e => sendCfg({ lancelotMode: e.target.value });
   $('cfg-lady').onchange = e => sendCfg({ lady: e.target.checked });

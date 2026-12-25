@@ -72,3 +72,22 @@ table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
 td,th{border:1px solid #453521;padding:6px;text-align:center}
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#000d;border:1px solid var(--gold);color:var(--text);padding:12px 20px;border-radius:12px;z-index:60}
 @media(max-width:860px){#layout{grid-template-columns:1fr}.seat{width:70px}.seat .ava{width:48px;height:48px;line-height:48px;font-size:28px}#view-home h1{font-size:42px}}
+
+/* 阶段面板：大号说明 + 已用时长（仅参考，不倒计时） */
+#phase-panel{background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:14px 18px;margin:10px 0;text-align:center}
+#phase-desc{font-size:22px;font-weight:800;color:var(--gold2);line-height:1.45}
+#phase-elapsed{color:var(--muted);margin-top:4px;font-size:15px}
+#leader-line{margin-top:6px;font-size:16px}
+#leader-line b{color:var(--gold2)}
+#host-controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+#host-controls button{padding:12px 20px;font-size:16px}
+body{padding-bottom:118px}
+/* 底部固定语音按钮 */
+#voice-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:center;gap:12px;justify-content:center;flex-wrap:wrap;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:rgba(20,16,13,.94);border-top:2px solid var(--gold);backdrop-filter:blur(8px)}
+.voice-btn{font-size:20px;font-weight:800;padding:16px 34px;border-radius:999px;min-width:190px}
+.voice-btn.talk{border-color:#7a2e30}
+.voice-btn.talk.on{background:linear-gradient(180deg,#c73e42,#8f262b);color:#fff;border-color:#ff8a8e;box-shadow:0 0 22px rgba(229,72,77,.65)}
+.voice-btn.listen.on{background:linear-gradient(180deg,#2e7d46,#1d5c31);color:#fff;border-color:#7ee2a0}
+#voice-status{width:100%;text-align:center;color:var(--muted);font-size:14px}
+.seat.speaking .ava{border-color:#7ee2a0;box-shadow:0 0 0 4px rgba(126,226,160,.45),0 0 24px rgba(126,226,160,.8);transform:scale(1.12)}
+@media(max-width:640px){.voice-btn{min-width:150px;font-size:18px;padding:15px 18px}#phase-desc{font-size:19px}body{padding-bottom:132px}}

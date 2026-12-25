@@ -79,3 +79,46 @@ test('建房、加入、机器人补位、开局、断线重连', async () => {
   assert.notStrictEqual(evilJoined.playerId, joined.playerId);
   a2.ws.close(); b.ws.close(); evil.ws.close();
 });
+
+test('语音信令：同房间转发、presence、跨房间不转发、离开清理', async () => {
+  const a = client(); await a.open();
+  a.send({ type: 'create', name: '房主', avatar: '🦁' });
+  const ja = await a.waitFor(m => m.type === 'joined');
+  const b = client(); await b.open();
+  b.send({ type: 'join', code: ja.code, name: '朋友', avatar: '🐺' });
+  const jb = await b.waitFor(m => m.type === 'joined');
+  // presence：默认听筒开、麦克风关
+  const peers = await a.waitFor(m => m.type === 'voice-peers' && m.peers.length === 2);
+  assert.ok(peers.peers.every(p => p.micOn === false && p.listening === true));
+  // 开麦状态广播
+  a.send({ type: 'voice-state', micOn: true, listening: true, speaking: true });
+  const peers2 = await b.waitFor(m => m.type === 'voice-peers' && m.peers.some(p => p.playerId === ja.playerId && p.micOn && p.speaking));
+  assert.ok(peers2);
+  // offer 信令转发给目标
+  a.send({ type: 'voice-signal', to: jb.playerId, kind: 'offer', data: { type: 'offer', sdp: 'fake-sdp' } });
+  const sig = await b.waitFor(m => m.type === 'voice-signal');
+  assert.strictEqual(sig.from, ja.playerId);
+  assert.strictEqual(sig.kind, 'offer');
+  assert.strictEqual(sig.data.sdp, 'fake-sdp');
+  // 跨房间：另一个房间的人给本房间玩家发信令应被拒/不转发
+  const c = client(); await c.open();
+  c.send({ type: 'create', name: '外人', avatar: '🦊' });
+  await c.waitFor(m => m.type === 'joined');
+  c.send({ type: 'voice-signal', to: jb.playerId, kind: 'offer', data: { type: 'offer', sdp: 'evil' } });
+  const err = await c.waitFor(m => m.type === 'error');
+  assert.ok(err.error.includes('不在房间'));
+  // 离开清理：b 收到 peer-left
+  a.send({ type: 'leave' });
+  const left = await b.waitFor(m => m.type === 'voice-peer-left');
+  assert.strictEqual(left.playerId, ja.playerId);
+  a.ws.close(); b.ws.close(); c.ws.close();
+});
+
+test('页面含说话/听筒按钮且无倒计时文案', async () => {
+  const home = await (await fetch(`http://localhost:${port}/`)).text();
+  assert.ok(home.includes('btn-talk') && home.includes('说话'));
+  assert.ok(home.includes('btn-listen') && home.includes('听筒'));
+  const voiceJs = await (await fetch(`http://localhost:${port}/voice.js`)).text();
+  assert.ok(voiceJs.includes('RTCPeerConnection'));
+  assert.ok(voiceJs.includes('麦克风权限被拒绝'));
+});
