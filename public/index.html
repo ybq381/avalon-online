@@ -103,10 +103,10 @@
     <button class="primary" onclick="document.getElementById('rules-modal').classList.add('hidden')">知道了</button>
   </div>
 </div>
-<div id="voice-bar" class="hidden">
-  <button id="btn-talk" class="voice-btn talk">🎙️ 说话</button>
-  <button id="btn-listen" class="voice-btn listen on">🔊 听筒开</button>
-  <div id="voice-status">听筒已开，点「说话」开麦。建议戴耳机。</div>
+<div id="voice-bar" aria-label="语音聊天">
+  <button id="btn-talk" class="voice-btn talk" type="button">🎙️ 说话</button>
+  <button id="btn-listen" class="voice-btn listen on" type="button">🔊 听筒开</button>
+  <div id="voice-status" role="status">先创建或加入房间再开麦；也可以点「说话」先测试麦克风权限。</div>
 </div>
 <div id="toast" class="hidden"></div>
 <script src="/narration-data.js"></script>

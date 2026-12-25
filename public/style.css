@@ -209,3 +209,16 @@ input,select{background:#0a1329;border-color:rgba(201,162,39,.5);color:var(--tex
 .hist{padding:8px 10px;margin:8px 0;border-radius:12px;border:1px solid rgba(201,162,39,.4);background:rgba(10,19,41,.55)}
 .hist.ok{border-left:6px solid var(--good)}
 .hist.bad{border-left:6px solid var(--evil)}
+
+/* 语音栏常驻：首页第一屏可见，手机小屏不被聊天/操作区遮挡 */
+body{padding-bottom:154px}
+#voice-bar{display:flex!important;z-index:80;min-height:118px}
+#voice-bar .voice-btn{flex:1 1 180px;max-width:320px}
+#toast{bottom:142px;z-index:90;max-width:calc(100vw - 32px);text-align:center}
+@media(max-width:640px){
+  body{padding-bottom:168px}
+  #voice-bar{gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));min-height:132px}
+  #voice-bar .voice-btn{flex:1 1 0;min-width:0;max-width:none;padding:15px 8px;font-size:19px;white-space:nowrap}
+  #voice-status{font-size:13px;line-height:1.45}
+  #toast{bottom:156px}
+}

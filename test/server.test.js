@@ -114,13 +114,21 @@ test('语音信令：同房间转发、presence、跨房间不转发、离开清
   a.ws.close(); b.ws.close(); c.ws.close();
 });
 
-test('页面含说话/听筒按钮且无倒计时文案', async () => {
+test('首页底部常驻说话/听筒按钮，voice-bar 不 hidden 且无倒计时文案', async () => {
   const home = await (await fetch(`http://localhost:${port}/`)).text();
-  assert.ok(home.includes('btn-talk') && home.includes('说话'));
+  assert.ok(home.includes('id="voice-bar"'));
+  assert.ok(!home.includes('id="voice-bar" class="hidden"'));
+  assert.ok(home.includes('btn-talk') && home.includes('🎙️ 说话'));
   assert.ok(home.includes('btn-listen') && home.includes('听筒'));
+  assert.ok(home.includes('先创建或加入房间再开麦'));
   const voiceJs = await (await fetch(`http://localhost:${port}/voice.js`)).text();
   assert.ok(voiceJs.includes('RTCPeerConnection'));
   assert.ok(voiceJs.includes('麦克风权限被拒绝'));
+  assert.ok(voiceJs.includes("bar.classList.remove('hidden')"));
+  assert.ok(!voiceJs.includes("bar.classList.toggle('hidden', !joined)"));
+  assert.ok(voiceJs.includes('先创建或加入房间再开麦'));
+  const css = await (await fetch(`http://localhost:${port}/style.css`)).text();
+  assert.ok(css.includes('#voice-bar{display:flex!important;z-index:80'));
 });
 
 test('页面使用湖中仙女名称与圆桌主题，奥伯伦说明明确', async () => {

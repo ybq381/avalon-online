@@ -9,7 +9,7 @@ const AvalonVoice = (() => {
   ];
   let sendFn = null, toastFn = null;
   let myId = null, joined = false, spectator = false;
-  let micOn = false, listening = true, speaking = false;
+  let micOn = false, listening = true, speaking = false, micTested = false;
   let localStream = null, localTrack = null;
   let peers = new Map(); // playerId -> {pc, audio, sender, makingOffer, ignoreOffer, polite, analyser, speaking}
   let peerInfo = new Map(); // playerId -> presence
@@ -31,11 +31,12 @@ const AvalonVoice = (() => {
   }
   function renderBar() {
     const bar = $('voice-bar'); if (!bar) return;
-    bar.classList.toggle('hidden', !joined);
+    // 语音栏从首页起常驻显示，不能等进房间后才出现。
+    bar.classList.remove('hidden');
     const talk = $('btn-talk'), listen = $('btn-listen'), status = $('voice-status');
     if (talk) {
       talk.classList.toggle('on', micOn);
-      talk.disabled = spectator;
+      talk.disabled = false;
       talk.innerHTML = spectator ? '🎙️ 观战不能说话' : micOn ? '🎙️ 说话中（点按关麦）' : '🎙️ 说话';
     }
     if (listen) {
@@ -46,8 +47,14 @@ const AvalonVoice = (() => {
       const names = [...speakingIds].map(id => (peerInfo.get(id) || {}).name || (id === myId ? '我' : '玩家'));
       status.textContent = names.length
         ? `正在说话：${names.join('、')}`
-        : (micOn ? '麦克风已开，大家能听见你。建议戴耳机防回声。'
-          : listening ? '听筒已开，点「说话」开麦。建议戴耳机。' : '听筒已关，听不到其他玩家。');
+        : !joined
+          ? (micTested
+            ? '麦克风权限正常。先创建或加入房间，进房间后再点「说话」开麦。'
+            : '先创建或加入房间再开麦；也可以点「说话」先测试麦克风权限。')
+          : spectator
+            ? (listening ? '观战中：听筒已开，可以听玩家说话。' : '观战中：听筒已关。')
+            : (micOn ? '麦克风已开，大家能听见你。建议戴耳机防回声。'
+              : listening ? '听筒已开，点「说话」开麦。建议戴耳机。' : '听筒已关，听不到其他玩家。');
     }
     // 座位高亮
     document.querySelectorAll('.seat').forEach(el => {
@@ -62,8 +69,47 @@ const AvalonVoice = (() => {
   }
 
   /* ---------- 麦克风 ---------- */
+  async function ensureMicStream() {
+    if (localStream && localTrack && localTrack.readyState === 'live') return localStream;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw Object.assign(new Error('unsupported'), { name: 'NotSupportedError' });
+    }
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    localTrack = localStream.getAudioTracks()[0];
+    watchLevel(localStream, level => {
+      const on = micOn && level > 0.035;
+      if (on !== speaking) { speaking = on; setSpeaking(myId, on); sendState(); }
+    });
+    return localStream;
+  }
+  function micErrorMessage(e) {
+    return e && e.name === 'NotAllowedError'
+      ? '麦克风权限被拒绝：请在浏览器地址栏的权限设置里允许麦克风，再点「说话」。'
+      : e && e.name === 'NotFoundError'
+        ? '没找到麦克风设备，检查一下耳机/麦克风再试。'
+        : '打不开麦克风：请用 HTTPS 打开页面，并允许浏览器使用麦克风。';
+  }
   async function toggleMic() {
     ensureCtx();
+    if (!joined) {
+      // 首页就能看到按钮：先申请权限测试，但不假装已经开麦聊天。
+      try {
+        await ensureMicStream();
+        micTested = true;
+        if (localTrack) localTrack.enabled = false;
+        renderBar();
+        toastFn && toastFn('麦克风权限正常。先创建或加入房间再开麦');
+      } catch (e) {
+        micTested = false;
+        const msg = micErrorMessage(e);
+        toastFn && toastFn(msg);
+        const status = $('voice-status'); if (status) status.textContent = msg;
+      }
+      return;
+    }
     if (spectator) { toastFn && toastFn('观战不能说话，进房间入座后才能开麦'); return; }
     if (micOn) {
       micOn = false; speaking = false; setSpeaking(myId, false);
@@ -74,20 +120,8 @@ const AvalonVoice = (() => {
       return;
     }
     try {
-      if (!localStream) {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw Object.assign(new Error('unsupported'), { name: 'NotSupportedError' });
-        }
-        localStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false,
-        });
-        localTrack = localStream.getAudioTracks()[0];
-        watchLevel(localStream, level => {
-          const on = micOn && level > 0.035;
-          if (on !== speaking) { speaking = on; setSpeaking(myId, on); sendState(); }
-        });
-      }
+      await ensureMicStream();
+      micTested = true;
       localTrack.enabled = true;
       micOn = true;
       for (const p of peers.values()) { try { await p.sender.replaceTrack(localTrack); } catch {} }
@@ -95,11 +129,7 @@ const AvalonVoice = (() => {
       toastFn && toastFn('麦克风已开，可以说话了');
     } catch (e) {
       micOn = false; speaking = false; sendState(); renderBar();
-      const msg = e && e.name === 'NotAllowedError'
-        ? '麦克风权限被拒绝：请在浏览器地址栏的权限设置里允许麦克风，再点「说话」。'
-        : e && e.name === 'NotFoundError'
-          ? '没找到麦克风设备，检查一下耳机/麦克风再试。'
-          : '打不开麦克风：请用 HTTPS 打开页面，并允许浏览器使用麦克风。';
+      const msg = micErrorMessage(e);
       toastFn && toastFn(msg);
       const status = $('voice-status'); if (status) status.textContent = msg;
     }
@@ -232,7 +262,7 @@ const AvalonVoice = (() => {
       sendState(); renderBar();
     },
     onLeft() {
-      joined = false; myId = null; micOn = false; speaking = false;
+      joined = false; myId = null; spectator = false; micOn = false; speaking = false;
       for (const id of [...peers.keys()]) closePeer(id);
       if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; localTrack = null; }
       speakingIds.clear(); renderBar();
