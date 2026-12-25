@@ -199,3 +199,13 @@ input,select{background:#0a1329;border-color:rgba(201,162,39,.5);color:var(--tex
   .quest{min-width:62px;font-size:13px;padding:8px 2px}
   #action-bar button{padding:12px 16px;font-size:16px}
 }
+
+/* 连接/重连提示 + 公开记录复盘 */
+#conn-banner{position:sticky;top:52px;z-index:25;margin:10px auto 0;max-width:1180px;padding:12px 16px;border-radius:12px;text-align:center;font-weight:700;line-height:1.5}
+#conn-banner.warn{background:linear-gradient(180deg,#6d5410,#4a3a0c);border:1px solid var(--gold2);color:#fff3cf}
+#conn-banner.error{background:linear-gradient(180deg,#7c2229,#4a1218);border:1px solid var(--evil);color:#ffe1e2}
+#history{max-height:320px;overflow:auto;font-size:14px;line-height:1.65}
+#history .muted{color:var(--muted)}
+.hist{padding:8px 10px;margin:8px 0;border-radius:12px;border:1px solid rgba(201,162,39,.4);background:rgba(10,19,41,.55)}
+.hist.ok{border-left:6px solid var(--good)}
+.hist.bad{border-left:6px solid var(--evil)}

@@ -292,7 +292,7 @@ function resolveVote(room) {
   const approve = Object.values(g.votes).filter(v => v).length;
   const passed = approve * 2 > room.players.length;
   g.voteReveal = { votes: { ...g.votes }, approve, reject: room.players.length - approve, passed };
-  g.history.push({ type: 'vote', quest: g.questIndex + 1, leader: leader(room).id, team: g.proposal.slice(), votes: { ...g.votes }, passed });
+  g.history.push({ type: 'vote', quest: g.questIndex + 1, attempt: g.rejects + 1, leader: leader(room).id, team: g.proposal.slice(), votes: { ...g.votes }, approve, reject: room.players.length - approve, passed });
   setPhase(room, 'voteReveal');
   const nextLeader = room.players[(g.leaderIdx + 1) % room.players.length];
   log(room, passed ? `投票通过（${approve}赞成），队伍出发！`
@@ -323,7 +323,7 @@ function resolveQuest(room) {
   const success = fails < failThreshold(room);
   g.questResults.push(success ? 'success' : 'fail');
   g.questReveal = { fails, success, threshold: failThreshold(room) };
-  g.history.push({ type: 'quest', quest: g.questIndex + 1, team: g.proposal.slice(), fails, success });
+  g.history.push({ type: 'quest', quest: g.questIndex + 1, attempt: g.rejects + 1, forced: g.rejects >= 3, leader: leader(room).id, team: g.proposal.slice(), fails, success });
   setPhase(room, 'questReveal');
   log(room, success ? `任务成功！（${fails}张失败牌）` : `任务失败！（${fails}张失败牌）`, success ? 'questSuccess' : 'questFail');
 }

@@ -22,16 +22,25 @@ const ROLE_DESC = {
 const EMOTES = ['🤔', '👍', '👎', '🔥', '😱', '🗡️', '🛡️', '👑', '🤫', '😂'];
 let ws = null, state = null, myAvatar = AVATARS[0], selectedTeam = new Set(), identityShown = false;
 let lastPhase = null, lastQuestResults = 0, elapsedTimer = null, welcomed = false;
+let reconnectAttempts = 0, reconnectTimer = null, intentionalLeave = false;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3200); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 /* ---------- 连接 ---------- */
+function setConnBanner(text, kind) {
+  const el = $('conn-banner'); if (!el) return;
+  if (!text) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = text;
+  el.className = kind || '';
+}
 function connect(onOpen) {
   if (ws && ws.readyState <= 1) { if (ws.readyState === 1) onOpen(); else ws.addEventListener('open', onOpen, { once: true }); return; }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  setConnBanner(reconnectAttempts ? `连接断开了，正在重连回你的座位…（第${reconnectAttempts}次）身份和阶段不会丢。`
+    : '正在连接服务器…免费服务器刚睡醒时可能要等一会儿，别重复点按钮。', 'warn');
   ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.addEventListener('open', onOpen);
+  ws.addEventListener('open', () => { reconnectAttempts = 0; setConnBanner(''); onOpen(); });
   ws.addEventListener('message', ev => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'joined') {
@@ -53,9 +62,19 @@ function connect(onOpen) {
     }
   });
   ws.addEventListener('close', () => {
-    // 自动重连（断线恢复座位/身份/阶段）
+    // 自动重连（断线恢复座位/身份/阶段），页面明确提示，不让玩家以为卡死
+    ws = null;
+    if (intentionalLeave) return;
     const s = JSON.parse(localStorage.getItem('avalon-session') || 'null');
-    if (s && s.playerId) setTimeout(() => connect(() => send({ type: 'join', code: s.code, playerId: s.playerId, token: s.token })), 1500);
+    if (s && s.playerId) {
+      reconnectAttempts++;
+      const wait = Math.min(1500 * reconnectAttempts, 8000);
+      setConnBanner(`连接断开了，${Math.round(wait / 1000)}秒后自动重连回你的座位…（第${reconnectAttempts}次）别关页面，身份和阶段不会丢。`, 'warn');
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => connect(() => send({ type: 'join', code: s.code, playerId: s.playerId, token: s.token })), wait);
+    } else {
+      setConnBanner('连接失败：服务器可能正在唤醒，等几秒再点一次创建/加入。', 'error');
+    }
   });
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -79,7 +98,7 @@ function myName() {
 $('btn-create').onclick = () => { AvalonAudio.ensure(); connect(() => send({ type: 'create', name: myName(), avatar: myAvatar })); };
 $('btn-join').onclick = () => { AvalonAudio.ensure(); connect(() => send({ type: 'join', code: $('inp-code').value.trim(), name: myName(), avatar: myAvatar })); };
 $('btn-spectate').onclick = () => { AvalonAudio.ensure(); connect(() => send({ type: 'join', code: $('inp-code').value.trim(), name: myName(), spectate: true })); };
-$('btn-leave').onclick = () => send({ type: 'leave' });
+$('btn-leave').onclick = () => { if (confirm('离开房间？你的座位会被释放，正在进行的对局会受影响。')) { intentionalLeave = true; send({ type: 'leave' }); } };
 $('btn-copy').onclick = async () => {
   const link = `${location.origin}/?room=${state.code}`;
   const text = `来一局阿瓦隆！5～12人，点链接填昵称、输房间号 ${state.code} 就能进，有音乐音效和旁白，不用下载：${link}`;
@@ -166,7 +185,7 @@ function render(prev) {
   onPhaseChange(prev);
   $('room-code').textContent = state.code;
   $('phase-banner').textContent = phaseText();
-  renderQuestTrack(); renderPhasePanel(); renderSeats(); renderCenter(); renderActions(); renderIdentity(); renderConfig(); renderLogChat();
+  renderQuestTrack(); renderPhasePanel(); renderSeats(); renderCenter(); renderActions(); renderIdentity(); renderConfig(); renderHistory(); renderLogChat();
   startElapsed(); AvalonVoice.refresh();
 }
 function renderQuestTrack() {
@@ -287,11 +306,15 @@ function renderPhasePanel() {
   const switchText = g && g.lancelotSwitch && g.lancelotSwitch.enabled
     ? ` · 忠诚牌已翻：${g.lancelotSwitch.revealed.length ? g.lancelotSwitch.revealed.map(x => x ? '转换' : '不变').join('、') : '未翻'}（牌堆剩${g.lancelotSwitch.remainingSwitch}转换/${g.lancelotSwitch.remainingStay}不变${g.lancelotSwitch.nextFlipQuest ? `，第${g.lancelotSwitch.nextFlipQuest}个任务前再翻` : ''}）`
     : '';
-  $('leader-line').innerHTML = g && g.phase !== 'ended'
+  const offline = state.players.filter(p => !p.connected && !p.bot);
+  const offlineLine = offline.length
+    ? `<br>📴 掉线等待重连：<b>${offline.map(p => p.seat + '号' + esc(p.name)).join('、')}</b>（他们刷新页面会自动回座位；房主可先暂停）`
+    : '';
+  $('leader-line').innerHTML = (g && g.phase !== 'ended'
     ? `当前队长 <b>👑 ${esc(leaderName)}</b> · 下一位队长 <b>${esc(nextName)}</b> · 第<b>${g.proposalAttempt}</b>次组队 · 已否决 <b>${g.rejects}/3</b> 次${g.forcedDeparture ? ' · <b>第4位队长强制发车</b>' : ''}` +
       (ladyName ? `<br>🧚 湖中仙女（非玩家令牌）持有人 <b>${ladyName.seat}号 ${esc(ladyName.name)}</b> · 已查验 ${g.ladyChecks || 0}/3 次 · 持有顺序：${ladyHistoryText}` : '') +
       (switchText ? `<br>🃏 兰斯洛特${switchText}` : '')
-    : '';
+    : '') + offlineLine;
   const isHost = state.hostId === state.youId;
   const bar = $('host-controls');
   if (!g || !isHost || g.phase === 'ended') { bar.innerHTML = ''; return; }
@@ -304,7 +327,7 @@ function renderPhasePanel() {
   const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   bind('h-pause', () => act({ type: 'pause' }));
   bind('h-resume', () => act({ type: 'resume' }));
-  bind('h-end-discuss', () => act({ type: 'endDiscussion' }));
+  bind('h-end-discuss', () => { if (confirm('结束讨论，开始投票？大家聊够了再点。')) act({ type: 'endDiscussion' }); });
   bind('h-continue', () => act({ type: 'continue' }));
 }
 function startElapsed() {
@@ -392,14 +415,14 @@ function renderActions() {
   const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   bind('a-ack', () => act({ type: 'nightAck' }));
   bind('a-propose', () => { act({ type: 'propose', team: [...selectedTeam] }); selectedTeam.clear(); });
-  bind('a-vote-start', () => act({ type: 'endDiscussion' }));
+  bind('a-vote-start', () => { if (confirm('结束讨论，开始投票？大家聊够了再点。')) act({ type: 'endDiscussion' }); });
   bind('a-yes', () => act({ type: 'vote', approve: true }));
   bind('a-no', () => act({ type: 'vote', approve: false }));
   bind('a-continue', () => act({ type: 'continue' }));
   bind('a-success', () => act({ type: 'questCard', success: true }));
-  bind('a-fail', () => act({ type: 'questCard', success: false }));
+  bind('a-fail', () => { if (confirm('确定出失败牌？出了不能改。')) act({ type: 'questCard', success: false }); });
   bind('a-rematch', () => { AvalonAudio.narrate('rematch'); act({ type: 'rematch' }); });
-  bind('a-force', () => act({ type: 'forceAdvance' }));
+  bind('a-force', () => { if (confirm('强制推进会跳过当前阶段（比如有人掉线卡住时用）。确定？')) act({ type: 'forceAdvance' }); });
   bind('a-abort', () => { if (confirm('中止本局回到大厅？')) act({ type: 'abort' }); });
 }
 function renderIdentity() {
@@ -487,6 +510,30 @@ function renderConfig() {
       sendCfg({ designated: d });
     };
   });
+}
+
+function playerLabel(id) {
+  const p = state.players.find(x => x.id === id);
+  return p ? `${p.seat}号${esc(p.name)}` : '玩家';
+}
+function renderHistory() {
+  const box = $('history'); if (!box) return;
+  const g = state.game;
+  if (!g || !g.history || !g.history.length) {
+    box.innerHTML = '<div class="muted">开局后，每次组队、票型和任务结果都会记在这里，方便推理复盘。</div>';
+    return;
+  }
+  box.innerHTML = g.history.map(h => {
+    const team = h.team.map(playerLabel).join('、');
+    if (h.type === 'vote') {
+      const yes = Object.entries(h.votes).filter(([, v]) => v).map(([id]) => playerLabel(id)).join('、') || '无人';
+      const no = Object.entries(h.votes).filter(([, v]) => !v).map(([id]) => playerLabel(id)).join('、') || '无人';
+      return `<div class="hist ${h.passed ? 'ok' : 'bad'}"><b>任务${h.quest} · 第${h.attempt || 1}次组队</b> 队长 ${playerLabel(h.leader)}<br>队伍：${team}<br>` +
+        `${h.passed ? '✅ 通过' : '❌ 否决'}（${h.approve ?? ''}赞成）<br><span class="vote-yes">👍 ${yes}</span><br><span class="vote-no">👎 ${no}</span></div>`;
+    }
+    return `<div class="hist ${h.success ? 'ok' : 'bad'}"><b>任务${h.quest} 结果</b>${h.forced ? '（第4位队长强制发车）' : ''} 队长 ${playerLabel(h.leader)}<br>队伍：${team}<br>` +
+      `${h.success ? '✅ 成功' : '❌ 失败'} · ${h.fails} 张失败牌</div>`;
+  }).join('');
 }
 function renderLogChat() {
   const g = state.game;

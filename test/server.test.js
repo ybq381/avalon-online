@@ -137,3 +137,15 @@ test('页面使用湖中仙女名称与圆桌主题，奥伯伦说明明确', as
   const audio = await (await fetch(`http://localhost:${port}/audio.js`)).text();
   assert.ok(audio.includes('switch:') && audio.includes('lady:'));
 });
+
+test('页面含公开记录复盘与连接重连提示，房主误触有确认', async () => {
+  const home = await (await fetch(`http://localhost:${port}/`)).text();
+  assert.ok(home.includes('公开记录（投票与任务复盘）'));
+  assert.ok(home.includes('conn-banner'));
+  const appJs = await (await fetch(`http://localhost:${port}/app.js`)).text();
+  assert.ok(appJs.includes('renderHistory'));
+  assert.ok(appJs.includes('自动重连回你的座位'));
+  assert.ok(appJs.includes('掉线等待重连'));
+  assert.ok(appJs.includes('强制推进会跳过当前阶段'));
+  assert.ok(appJs.includes('确定出失败牌'));
+});
