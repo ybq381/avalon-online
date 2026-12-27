@@ -310,11 +310,39 @@ function renderPhasePanel() {
   const offlineLine = offline.length
     ? `<br>📴 掉线等待重连：<b>${offline.map(p => p.seat + '号' + esc(p.name)).join('、')}</b>（他们刷新页面会自动回座位；房主可先暂停）`
     : '';
+  // 当前等谁：只显示座位/昵称和是否已操作，绝不显示未亮的票或任务牌
+  let waitingLine = '';
+  if (g && g.phase !== 'ended' && !g.paused) {
+    const label = p => `${p.seat}号${esc(p.name)}`;
+    if (g.phase === 'night') {
+      const wait = state.players.filter(p => !p.nightAcked);
+      if (wait.length) waitingLine = `<br>⏳ 还没确认身份：<b>${wait.map(label).join('、')}</b>`;
+    } else if (g.phase === 'propose') {
+      waitingLine = `<br>⏳ 等队长 <b>${esc(leaderName)}</b> 组队`;
+    } else if (g.phase === 'discuss') {
+      const idx = Math.max(0, state.players.findIndex(p => p.id === g.leaderId));
+      const order = state.players.slice(idx).concat(state.players.slice(0, idx));
+      waitingLine = `<br>🗣️ 建议发言顺序（可自由聊，不限时）：${order.map(label).join(' → ')}`;
+    } else if (g.phase === 'vote') {
+      const wait = state.players.filter(p => !p.hasVoted);
+      waitingLine = `<br>⏳ 已投票 ${state.players.length - wait.length}/${state.players.length}` +
+        (wait.length ? `，还没投票：<b>${wait.map(label).join('、')}</b>` : '');
+    } else if (g.phase === 'quest') {
+      const wait = state.players.filter(p => p.inProposal && !p.hasQuestCard);
+      if (wait.length) waitingLine = `<br>⏳ 还没出牌的队员：<b>${wait.map(label).join('、')}</b>`;
+    } else if (g.phase === 'lady' && ladyName) {
+      waitingLine = `<br>⏳ 等湖中仙女持有人 <b>${label(ladyName)}</b> 查验（结果保密）`;
+    } else if (g.phase === 'assassination') {
+      waitingLine = '<br>⏳ 等刺客选择目标（不公开是谁）';
+    } else if (g.phase === 'voteReveal' || g.phase === 'questReveal') {
+      waitingLine = '<br>⏳ 看清结果后，等房主继续';
+    }
+  }
   $('leader-line').innerHTML = (g && g.phase !== 'ended'
     ? `当前队长 <b>👑 ${esc(leaderName)}</b> · 下一位队长 <b>${esc(nextName)}</b> · 第<b>${g.proposalAttempt}</b>次组队 · 已否决 <b>${g.rejects}/3</b> 次${g.forcedDeparture ? ' · <b>第4位队长强制发车</b>' : ''}` +
       (ladyName ? `<br>🧚 湖中仙女（非玩家令牌）持有人 <b>${ladyName.seat}号 ${esc(ladyName.name)}</b> · 已查验 ${g.ladyChecks || 0}/3 次 · 持有顺序：${ladyHistoryText}` : '') +
       (switchText ? `<br>🃏 兰斯洛特${switchText}` : '')
-    : '') + offlineLine;
+    : '') + waitingLine + offlineLine;
   const isHost = state.hostId === state.youId;
   const bar = $('host-controls');
   if (!g || !isHost || g.phase === 'ended') { bar.innerHTML = ''; return; }
@@ -448,7 +476,7 @@ function renderIdentity() {
     ${identityShown
       ? `<div class="role">${mePlayer ? mePlayer.seat + '号 ' : ''}${name}</div><div>${alignLine}</div><div style="color:var(--muted)">${ROLE_DESC[g.yourRole] || ''}</div>${sees}${note}${lady}
          <button class="ghost small" id="id-hide">藏起身份</button>`
-      : `<div>🃏 我的身份（点开查看，别让别人看到）</div><button class="primary" id="id-show">查看身份</button>${lady}`}
+      : `<div>🃏 我的身份（点开查看，别让别人看到；切到后台会自动藏起身份）</div><button class="primary" id="id-show">查看身份</button>`}
   </div>`;
   const show = $('id-show'), hide = $('id-hide');
   if (show) show.onclick = () => { identityShown = true; AvalonAudio.sfx('flip'); renderIdentity(); };
@@ -542,6 +570,10 @@ function renderLogChat() {
   $('chat').innerHTML = state.chat.map(m => `<div>${m.avatar} <b>${esc(m.from)}</b>：${esc(m.text)}</div>`).join('');
   $('chat').scrollTop = $('chat').scrollHeight;
 }
+/* 切到后台/锁屏时自动藏起身份和湖中仙女结果，防旁人瞥见 */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && identityShown) { identityShown = false; if (state) renderIdentity(); }
+});
 /* 刷新页面自动重连 */
 (function restore() {
   const s = JSON.parse(localStorage.getItem('avalon-session') || 'null');

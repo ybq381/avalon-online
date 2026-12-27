@@ -157,3 +157,15 @@ test('页面含公开记录复盘与连接重连提示，房主误触有确认',
   assert.ok(appJs.includes('强制推进会跳过当前阶段'));
   assert.ok(appJs.includes('确定出失败牌'));
 });
+
+test('页面含当前等谁、建议发言顺序与身份自动藏起', async () => {
+  const appJs = await (await fetch(`http://localhost:${port}/app.js`)).text();
+  assert.ok(appJs.includes('建议发言顺序（可自由聊，不限时）'));
+  assert.ok(appJs.includes('还没投票'));
+  assert.ok(appJs.includes('还没出牌的队员'));
+  assert.ok(appJs.includes('等刺客选择目标（不公开是谁）'));
+  assert.ok(appJs.includes('切到后台会自动藏起身份'));
+  assert.ok(appJs.includes("document.addEventListener('visibilitychange'"));
+  // 湖中仙女保密结果只在身份展开时显示，藏起分支不带 lady
+  assert.ok(!appJs.includes('id="id-show">查看身份</button>${lady}'));
+});
